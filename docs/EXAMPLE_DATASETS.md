@@ -35,6 +35,12 @@ so the first open stays responsive. Every example has at least one chart that re
 time or hour dimension, a category chart, a table and a KPI; most have a heatmap and all have at
 least one parameter.
 
+This pass generated the playable `.scz` and CSV/Parquet files for all fifteen, with SHA-256
+checksums in `index.json`. `--full` is wired to the published row counts but was not executed
+here; the in-memory row builder is not yet suitable for a 15M-row release run. DS02’s CSV and
+Parquet data and its import-check report are present; the XLSX, ODS and Numbers copies of the
+same data are the remaining part of that import pack.
+
 ## The ladder
 
 The suite runs from one person’s money to a Fortune 100 research programme. Every example ships

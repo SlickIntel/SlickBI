@@ -52,7 +52,8 @@ file. Recent workbooks are remembered.
 - Export is CSV, Parquet or PNG; PDF and SVG are 0.0.4.
 - There is no automatic crash reporting or telemetry.
 - The gallery loads the playable sample of each example; the full-size datasets (up to 15M rows)
-  are generated separately and are not bundled in the app.
+  are generated separately and are not bundled in the app. The DS02 spreadsheet copies (XLSX, ODS,
+  Numbers) are not in this build; its CSV/Parquet data and report are.
 - Long operations are still synchronous; a live progress window is planned. Generating a large
   example can make the window look busy for a few seconds the first time; it is cached afterwards.
 - A report with a hidden title has no title area; click a mark to cross-filter and use the report
