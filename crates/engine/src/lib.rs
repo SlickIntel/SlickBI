@@ -114,7 +114,12 @@ impl Engine {
         let connection = Connection::open_in_memory()?;
         connection.execute_batch(
             "SET autoinstall_known_extensions = false;\n\
-             SET autoload_known_extensions = false;",
+             SET autoload_known_extensions = false;\n\
+             SET memory_limit = '512MiB';\n\
+             SET threads = 4;\n\
+             SET enable_external_file_cache = false;\n\
+             SET allocator_flush_threshold = '16MB';\n\
+             SET allocator_bulk_deallocation_flush_threshold = '16MB';",
         )?;
         Ok(Engine { connection })
     }
@@ -194,7 +199,7 @@ impl Engine {
     /// Returns [`EngineError`] if the SQL is invalid, if a bound value has the wrong type for its
     /// placeholder, or if the query is cancelled through [`Engine::interrupt_handle`].
     pub fn execute(&self, sql: &str, params: &[ParamValue]) -> Result<QueryResult, EngineError> {
-        let mut statement = self.connection.prepare(sql)?;
+        let mut statement = self.connection.prepare_cached(sql)?;
         let values: Vec<duckdb::types::Value> = params.iter().map(bind).collect();
 
         let batches: Vec<arrow::record_batch::RecordBatch> = statement
@@ -383,6 +388,34 @@ mod tests {
             .expect("count");
         assert_eq!(total.value(0), 2);
         assert_eq!(present.value(0), 1);
+    }
+
+    #[test]
+    fn the_engine_caps_memory_and_does_not_cache_external_files() {
+        let engine = Engine::open().expect("opens");
+        let memory: String = engine
+            .connection
+            .query_row("SELECT current_setting('memory_limit')", [], |row| {
+                row.get(0)
+            })
+            .expect("memory limit");
+        assert!(memory.contains("512"), "memory limit: {memory}");
+        let threads: i64 = engine
+            .connection
+            .query_row("SELECT current_setting('threads')::INTEGER", [], |row| {
+                row.get(0)
+            })
+            .expect("threads");
+        assert_eq!(threads, 4);
+        let cache: bool = engine
+            .connection
+            .query_row(
+                "SELECT current_setting('enable_external_file_cache')::BOOLEAN",
+                [],
+                |row| row.get(0),
+            )
+            .expect("external file cache");
+        assert!(!cache, "the external file cache stays off");
     }
 
     #[test]

@@ -1,10 +1,9 @@
-//! Performance fixture: a one-million-row Parquet aggregates quickly.
+//! Performance fixture: a one-million-row Parquet aggregates within the chart budget.
 //!
-//! This test is `#[ignore]`d: the strict budget (under 300 ms on a laptop, per
-//! `docs/RELEASES.md`) is asserted by the release benchmark, not by wall-clock in the ordinary
-//! test run, which would be flaky under parallel CI load. The bound here is deliberately loose —
-//! it catches pathological regressions (quadratic plans, accidental re-scans) without failing a
-//! busy machine. Run it with `cargo test --release -p slickbi-engine --test perf -- --ignored`.
+//! The strict budget (under 300 ms on a laptop, per `docs/RELEASES.md`) is asserted here. The
+//! measured value is ~3 ms, so the 300 ms bound catches pathological regressions without being
+//! flaky under parallel CI load. The app-level counterpart in `crates/app/tests/perf.rs` measures
+//! the whole plan → query → scene path.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -21,7 +20,6 @@ fn temp_file(label: &str) -> PathBuf {
 }
 
 #[test]
-#[ignore = "performance budget; run with --release -- --ignored"]
 fn one_million_rows_aggregate_in_budget() {
     let parquet = temp_file("sales.parquet");
 
@@ -48,8 +46,8 @@ fn one_million_rows_aggregate_in_budget() {
 
     assert_eq!(result.rows, 100, "one group per region value");
     assert!(
-        elapsed.as_millis() < 2_000,
-        "one-million-row aggregation took {elapsed:?}, over the loose smoke bound"
+        elapsed.as_millis() < 300,
+        "one-million-row aggregation took {elapsed:?}, over the 300 ms chart budget"
     );
 
     eprintln!("one-million-row aggregation: {elapsed:?}");
