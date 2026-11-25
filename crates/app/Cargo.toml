@@ -16,6 +16,7 @@ rfd = "0.15"
 slickbi-calc.workspace = true
 slickbi-connectors.workspace = true
 slickbi-engine.workspace = true
+slickbi-examples.workspace = true
 slickbi-model.workspace = true
 slickbi-planner.workspace = true
 slickbi-scene.workspace = true
@@ -26,5 +27,6 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+sha2 = "0.10"
 rusqlite = { version = "0.32", features = ["bundled"] }
 slickbi-render.workspace = true

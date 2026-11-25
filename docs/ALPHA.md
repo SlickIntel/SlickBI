@@ -17,16 +17,17 @@ not notarised, so Gatekeeper may ask you to right-click → Open the first time.
 builds are not packaged yet.
 
 On launch the app opens **empty** on the Start screen. From there you can create a new report,
-open a `.scz` workbook, open a data file, or open the sample report. The five most recent
-workbooks are listed and persist between launches.
+open a `.scz` workbook, open a data file, open the sample report, or browse the fifteen launch
+examples. The five most recent workbooks are listed and persist between launches.
 
 ## Your first ten minutes
 
-1. **Start → Open the sample report.** Two tabs, two charts and a report.
-2. On the revenue chart, click a bar to cross-filter the report; click empty space or **Clear**.
-3. Open the report's source worksheet with the title, change the mark, filter or a format.
-4. Go back to **Charts**, try the **Suggest** button under the mark choices.
-5. **Start → New report**, drop a CSV or connect a database, and build a chart.
+1. **Start → Browse 15 examples… → Coffee shop → Open.** One table, daily sales, five charts.
+2. Open **Daily sales** in Reports, then click a weekday bar to cross-filter the other charts;
+   click empty space or **Clear**.
+3. Open **Charts**, select a worksheet, change its mark, filter or a format.
+4. Try **Household ledger → Money this month**, then change the **Category choice** parameter.
+5. **Start → New report**, drop a CSV or connect a database, and build your own chart.
 
 A report is a workbook (`.scz`). **Save** overwrites the open workbook; **Save as…** chooses a new
 file. Recent workbooks are remembered.
@@ -50,9 +51,10 @@ file. Recent workbooks are remembered.
 - Relationships, joins and multi-table examples are 0.2.0.
 - Export is CSV, Parquet or PNG; PDF and SVG are 0.0.4.
 - There is no automatic crash reporting or telemetry.
-- The full example gallery (15 datasets) is in progress; the sample report is the current example.
-- Long operations are still synchronous; a live progress window is planned. A slow file may make
-  the window look busy for a moment.
+- The gallery loads the playable sample of each example; the full-size datasets (up to 15M rows)
+  are generated separately and are not bundled in the app.
+- Long operations are still synchronous; a live progress window is planned. Generating a large
+  example can make the window look busy for a few seconds the first time; it is cached afterwards.
 - A report with a hidden title has no title area; click a mark to cross-filter and use the report
   element list to open the worksheet.
 
@@ -76,6 +78,7 @@ that reproduces the problem is much more useful. The app makes no network reques
 |---|---|
 | Recent workbooks | `~/Library/Application Support/SlickBI/recent.json` |
 | Log | `~/Library/Application Support/SlickBI/slickbi.log` |
+| Generated example cache | `~/Library/Application Support/SlickBI/examples/` |
 | Packaged app | `dist/SlickBI.app` |
 | Windows/Linux config | `%APPDATA%\SlickBI` / `$XDG_CONFIG_HOME/slickbi` |
 

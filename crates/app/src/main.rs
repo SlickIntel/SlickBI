@@ -99,6 +99,7 @@ struct SlickBiApp {
     start_error: Option<String>,
     notice: Option<String>,
     known_issues_open: bool,
+    examples_open: bool,
     recent: RecentFiles,
     current_workbook: Option<PathBuf>,
 
@@ -166,6 +167,7 @@ impl SlickBiApp {
             start_error: None,
             notice: None,
             known_issues_open: false,
+            examples_open: false,
             recent: RecentFiles::load(),
             current_workbook: None,
             calc_open: false,
@@ -382,6 +384,13 @@ impl SlickBiApp {
                         .pick_file()
                 {
                     self.open_path(path);
+                }
+                ui.add_space(6.0);
+                if ui
+                    .add_sized([320.0, 36.0], egui::Button::new("Browse 15 examples…"))
+                    .clicked()
+                {
+                    self.examples_open = true;
                 }
                 ui.add_space(6.0);
                 if ui
@@ -2161,6 +2170,103 @@ impl SlickBiApp {
         self.parameter_error = None;
     }
 
+    /// The launch gallery: fifteen datasets from a household ledger to an airline.
+    fn examples_window(&mut self, ctx: &egui::Context) {
+        if !self.examples_open {
+            return;
+        }
+        let mut open = true;
+        let mut chosen = None;
+        egui::Window::new("Examples")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(true)
+            .default_width(720.0)
+            .default_height(620.0)
+            .show(ctx, |ui| {
+                ui.label(
+                    egui::RichText::new(
+                        "Fifteen synthetic datasets, each with charts, a report and a planted story. \
+                         The gallery loads the playable size; the full-size generator is in the repository.",
+                    )
+                    .weak(),
+                );
+                if let Some(dir) = slickbi_app::examples_cache_dir() {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            egui::RichText::new(format!("Generated data cache: {}", dir.display()))
+                                .small()
+                                .weak(),
+                        );
+                        if ui.small_button("Delete cached examples").clicked() {
+                            std::fs::remove_dir_all(&dir).ok();
+                        }
+                    });
+                }
+                ui.add_space(8.0);
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    let mut tier = "";
+                    for info in slickbi_examples::catalog() {
+                        if info.tier != tier {
+                            tier = info.tier;
+                            ui.add_space(8.0);
+                            ui.label(egui::RichText::new(tier.to_uppercase()).small().strong().weak());
+                            ui.separator();
+                        }
+                        egui::Frame::group(ui.style())
+                            .inner_margin(10.0)
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.vertical(|ui| {
+                                        ui.label(egui::RichText::new(info.name).strong());
+                                        ui.label(
+                                            egui::RichText::new(format!(
+                                                "{} · {} · {}",
+                                                info.audience, info.playable, info.full
+                                            ))
+                                            .small()
+                                            .weak(),
+                                        );
+                                        ui.label(egui::RichText::new(info.description).small());
+                                    });
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            if ui.button("Open").clicked() {
+                                                chosen = Some(info.id);
+                                            }
+                                        },
+                                    );
+                                });
+                            });
+                        ui.add_space(4.0);
+                    }
+                });
+            });
+        self.examples_open = open;
+        if let Some(id) = chosen {
+            match self
+                .session
+                .load_example(id, slickbi_examples::Scale::Playable)
+            {
+                Ok(()) => {
+                    self.current_workbook = None;
+                    self.show_start = false;
+                    self.start_error = None;
+                    self.notice = Some(format!(
+                        "Opened the {} example.",
+                        slickbi_examples::info(id).name
+                    ));
+                    self.mode = Mode::Charts;
+                    self.examples_open = false;
+                }
+                Err(error) => {
+                    self.start_error = Some(format!("Could not open the example: {error}"))
+                }
+            }
+        }
+    }
+
     fn known_issues_window(&mut self, ctx: &egui::Context) {
         if !self.known_issues_open {
             return;
@@ -2180,7 +2286,7 @@ impl SlickBiApp {
                     "Live database mode refuses calculations, type overrides, text-pattern filters, and date filters on SQLite; connect with Snapshot for those.",
                     "Relationships, joins and multi-table examples arrive in 0.2.0.",
                     "Export is CSV, Parquet or PNG; PDF and SVG are 0.0.4.",
-                    "The full example gallery is in progress; the sample report is on the Start screen.",
+                    "Examples are generated on demand from fixed seeds; full-size downloads are not in this build.",
                 ] {
                     ui.label(format!("• {issue}"));
                 }
@@ -2699,6 +2805,7 @@ impl eframe::App for SlickBiApp {
         if self.show_start {
             self.start_screen(ui);
             self.sheet_window(ui.ctx());
+            self.examples_window(ui.ctx());
             self.known_issues_window(ui.ctx());
             return;
         }
@@ -2742,6 +2849,7 @@ impl eframe::App for SlickBiApp {
         self.rename_window(ui.ctx());
         self.folder_window(ui.ctx());
         self.parameters_window(ui.ctx());
+        self.examples_window(ui.ctx());
         self.known_issues_window(ui.ctx());
         self.description_window(ui.ctx());
     }

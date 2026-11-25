@@ -56,6 +56,7 @@ about pixels; `engine` knows nothing about charts.
 | `slickbi-render-view` | CPU preview renderer (watermarked, 1×) | scene |
 | `slickbi-render-gpu` | wgpu renderer for the scene | scene, wgpu, vello, parley |
 | `slickbi-workbook` | `.scz` IO, migrations, fixture loading | spec |
+| `slickbi-examples` | The fifteen launch datasets, deterministic generators, charts and reports | spec, engine |
 | `slickbi-app` | Shell, panes, interaction, state machines | all of the above except services |
 | `slickbi-cli` | Headless operations over the same core | core crates |
 | `slickbi-mcp` | Local MCP server over stdio | cli, core crates |

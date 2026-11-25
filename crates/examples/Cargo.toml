@@ -1,0 +1,12 @@
+[package]
+name = "slickbi-examples"
+description = "Deterministic example datasets, models, charts and reports for SlickBI"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+slickbi-engine.workspace = true
+slickbi-spec.workspace = true
+thiserror.workspace = true

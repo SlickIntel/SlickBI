@@ -167,6 +167,14 @@ pub fn recent_files_path() -> Option<PathBuf> {
     config_dir().map(|dir| dir.join("recent.json"))
 }
 
+/// The example-cache format version. Bump when generated content changes.
+const EXAMPLES_CACHE_VERSION: &str = "1";
+
+/// The per-user folder where generated examples are cached.
+pub fn examples_cache_dir() -> Option<PathBuf> {
+    config_dir().map(|dir| dir.join("examples"))
+}
+
 /// The file where the application log is appended.
 pub fn log_path() -> Option<PathBuf> {
     config_dir().map(|dir| dir.join("slickbi.log"))
@@ -296,6 +304,76 @@ impl Session {
         self.active_report = 0;
         self.scene = None;
         self.error = None;
+    }
+
+    /// Loads one of the launch examples at the requested scale.
+    ///
+    /// The example crate generates deterministic rows, models, worksheets and reports; this
+    /// registers one table per model in a fresh engine and opens the first worksheet.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SessionError::Engine`] if a generated table cannot be registered.
+    pub fn load_example(
+        &mut self,
+        id: slickbi_examples::ExampleId,
+        scale: slickbi_examples::Scale,
+    ) -> Result<(), SessionError> {
+        let info = slickbi_examples::info(id);
+        let cache = examples_cache_dir().map(|dir| {
+            dir.join(format!(
+                "{}-{}-v{}.scz",
+                info.slug,
+                format!("{scale:?}").to_lowercase(),
+                EXAMPLES_CACHE_VERSION
+            ))
+        });
+        if matches!(scale, slickbi_examples::Scale::Playable)
+            && let Some(path) = &cache
+            && path.exists()
+        {
+            if self.open(path).is_ok() {
+                return Ok(());
+            }
+            // A stale or damaged cache must not block the example; regenerate it below.
+            std::fs::remove_file(path).ok();
+        }
+        let example = slickbi_examples::build(id, scale);
+        let engine = Engine::open()?;
+        for table in &example.tables {
+            let name = table
+                .model
+                .tables
+                .first()
+                .map(|table| table.name.clone())
+                .unwrap_or_else(|| "data".to_owned());
+            engine.register_rows(&name, &table.columns, &table.rows)?;
+        }
+        self.reset_to(engine);
+        self.workbook.meta.name = info.name.to_owned();
+        self.workbook.meta.description = Some(info.description.to_owned());
+        self.workbook.models = example
+            .tables
+            .into_iter()
+            .map(|table| table.model)
+            .collect();
+        self.workbook.worksheets = example.worksheets;
+        self.workbook.reports = example.reports;
+        self.workbook.parameters = example.parameters;
+        self.workbook.theme = Some(slickbi_spec::Theme::light());
+        self.active = 0;
+        self.active_report = 0;
+        self.refresh();
+        if matches!(scale, slickbi_examples::Scale::Playable)
+            && let Some(path) = &cache
+        {
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).ok();
+            }
+            // The cache is a convenience; a failed cache write must not fail the open.
+            self.save(path).ok();
+        }
+        Ok(())
     }
 
     /// Loads the small onboarding workbook: six months of sample sales, two charts and a report.
@@ -1812,6 +1890,46 @@ impl Session {
                 },
             },
         });
+    }
+
+    /// Writes one model table to a CSV file, for the example generator.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SessionError::NoWorksheet`] when the named table is not in the workbook, or an
+    /// engine error if it cannot be written.
+    pub fn export_table_csv(&mut self, table: &str, path: &Path) -> Result<(), SessionError> {
+        self.export_table(table, path, "CSV, HEADER")
+    }
+
+    /// Writes one model table to a Parquet file, for the example generator.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SessionError::NoWorksheet`] when the named table is not in the workbook, or an
+    /// engine error if it cannot be written.
+    pub fn export_table_parquet(&mut self, table: &str, path: &Path) -> Result<(), SessionError> {
+        self.export_table(table, path, "PARQUET")
+    }
+
+    fn export_table(&mut self, table: &str, path: &Path, format: &str) -> Result<(), SessionError> {
+        if !self
+            .workbook
+            .models
+            .iter()
+            .flat_map(|model| &model.tables)
+            .any(|candidate| candidate.name == table)
+        {
+            return Err(SessionError::NoWorksheet);
+        }
+        let sql = format!("COPY (SELECT * FROM \"{table}\") TO ? (FORMAT {format})");
+        self.engine.execute(
+            &sql,
+            &[slickbi_calc::ParamValue::Text(
+                path.to_string_lossy().into_owned(),
+            )],
+        )?;
+        Ok(())
     }
 
     /// Exports the active worksheet's result as CSV.

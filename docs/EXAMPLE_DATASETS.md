@@ -1,7 +1,9 @@
 # Example datasets — launch suite
 
-Status: planning. Fifteen examples are specified. Generators, data files, playable workbooks and
-the gallery are to be built.
+Status: implemented for the playable alpha. The generators, charts, reports and the
+Start-screen gallery live in `crates/examples`; the playable workbooks and their CSV/Parquet data
+are produced by `cargo run -p slickbi-app --example generate_examples -- dist/examples`. The
+folder prompt, persistent user-chosen location and live progress window remain UI work.
 
 These are datasets and example workbooks we publish with the product. They are not product
 features and do not belong in [`FEATURES.md`](FEATURES.md). They exist to make the first five
@@ -9,6 +11,29 @@ minutes concrete, to exercise the performance budgets, and to give the demo, scr
 launch gallery one shared source.
 
 Dataset identifiers use `DSnn` so they are never confused with feature IDs.
+
+## How to generate the suite
+
+The generator is deterministic and has no network access:
+
+```text
+cargo run -p slickbi-app --example generate_examples -- dist/examples
+cargo run -p slickbi-app --example generate_examples -- dist/examples coffee-shop
+cargo run -p slickbi-app --example generate_examples -- dist/examples --full
+```
+
+Each run writes `dist/examples/<slug>.scz` (the playable workbook with embedded extracts),
+`dist/examples/<slug>/<table>.csv` and `.parquet`, and `index.json` with the catalog metadata.
+`dist/` is not committed. Without `--full` the binary writes the playable scale the gallery loads;
+`--full` targets the published row counts. The app also caches the playable workbooks it generates
+under the OS application-support folder, and the gallery offers a **Delete cached examples**
+button.
+
+The gallery loads examples at `Scale::Playable`. Tiny examples are complete; small and larger
+examples are deterministic samples (for example DS09 at 200k readings and DS12 at 200k signals)
+so the first open stays responsive. Every example has at least one chart that reads a precomputed
+time or hour dimension, a category chart, a table and a KPI; most have a heatmap and all have at
+least one parameter.
 
 ## The ladder
 

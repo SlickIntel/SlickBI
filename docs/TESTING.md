@@ -106,6 +106,28 @@ webhook fixtures for Stripe replay, duplicate and out-of-order delivery.
 
 Platform matrix: macOS (arm64, x86_64), Windows (x86_64), Linux (x86_64). WASM on Linux only.
 
+## Example datasets
+
+The fifteen launch examples live in `crates/examples`; their contract is checked at test scale and
+every worksheet and report scene is built against a real engine:
+
+```sh
+cargo test -p slickbi-examples
+cargo test -p slickbi-app --test examples
+```
+
+The playable size is a release check, not a normal CI run:
+
+```sh
+cargo test -p slickbi-app --test examples -- --ignored
+cargo run -p slickbi-app --example generate_examples -- dist/examples
+cargo run -p slickbi-app --example generate_examples -- dist/examples --full
+```
+
+The first command is the fast Test-scale scene suite; the ignored one builds every worksheet and
+report at the size the gallery loads. The generator writes `.scz`, CSV and Parquet into `dist/`
+(not committed) and `--full` targets the published row counts.
+
 ## Test data
 
 - Synthetic only: generated CSVs, small Parquet files, a seeded SQLite database.

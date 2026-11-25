@@ -4837,9 +4837,11 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "slickbi-calc",
  "slickbi-connectors",
  "slickbi-engine",
+ "slickbi-examples",
  "slickbi-model",
  "slickbi-planner",
  "slickbi-render",
@@ -4903,6 +4905,15 @@ dependencies = [
 name = "slickbi-entitlement"
 version = "0.0.1"
 dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "slickbi-examples"
+version = "0.0.1"
+dependencies = [
+ "slickbi-engine",
+ "slickbi-spec",
  "thiserror 2.0.21",
 ]
 
