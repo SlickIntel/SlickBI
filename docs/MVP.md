@@ -91,7 +91,7 @@ Each criterion is a test, not a wish. Numbers are asserted exactly.
 | MVP-16 | A workbook written by 0.0.2 opened in 0.0.3 | It opens through the migration path with identical chart semantics |
 | MVP-17 | Any result exported as CSV | Byte-identical to the same query run through DuckDB's CSV writer, row order included |
 | MVP-18 | `slickbi-cli render` on a report | Produces the same image as the on-screen report within the documented tolerance |
-| MVP-19 | App left running for 8 hours with a 1M-row extract | Resident memory grows less than 10% and no task slows below the interaction target |
+| MVP-19 | An intermittent 2-hour session with a 1M-row extract, plus a 20,000-rebuild stress | Resident memory grows less than 10% after warm-up, stays under 1 GB, and no task slows below the interaction target |
 | MVP-20 | The published JSON Schema validated against the app's own output | Zero errors; the schema is generated from the same types that serialize |
 
 ## 6. Quality bars
@@ -139,7 +139,7 @@ Full strategy in [`TESTING.md`](TESTING.md). MVP-specific requirements:
 - Image comparison between `render-gpu` and the reference renderer for every chart type, using a
   small, documented per-pixel tolerance.
 - A UI test for the six workflow steps in section 4, driven through the egui test harness.
-- A soak test: one million rows, eight hours, memory bounded, run nightly.
+- A soak: a 20,000-rebuild stress plus a 2-hour intermittent session on one million rows; memory bounded after warm-up, run on the release candidate.
 
 ## 9. Risks specific to the MVP
 

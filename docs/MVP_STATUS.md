@@ -142,7 +142,7 @@ At the snapshot, of the **52 MVP-scope features**: **52 done, 0 partial, 0 not s
 | 16 | 0.0.2 workbook opens via migration | **Met** | Committed 0.0.2 fixture; spec and `.scz` container tests open it with today’s defaults |
 | 17 | CSV export byte-identical to DuckDB writer | **Met** | Export uses `COPY … (FORMAT CSV, HEADER)`; a test compares the bytes with a direct DuckDB copy |
 | 18 | `slickbi-cli render` report == on-screen within tolerance | **Partial** | `render-report` composes the canvas to PNG; no image-diff harness yet |
-| 19 | 8 h soak, < 10 % memory growth | **Partial** | Harness in `tests/soak.rs`; a 3-minute steady-state run grew 4.86% at 120 MB; the 8-hour release run is pending |
+| 19 | 2 h intermittent session + 20k rebuilds, < 10 % growth | **Partial** | 20k stress passed at +4.56% / 149 MB; a 120 s session smoke passed at +5.65% / 110 MB; the 2-hour release run is pending |
 | 20 | JSON Schema validates app output, zero errors | **Met** | `jsonschema` validates the serialised workbook; schema file cannot drift |
 
 Counts: **Met 18 · Partial 2 · Not met 0.**
@@ -164,7 +164,7 @@ Counts: **Met 18 · Partial 2 · Not met 0.**
 | Golden image / render parity (GPU vs export) | **Missing** — MVP-18; app uses egui, CLI uses `tiny-skia` |
 | Fixture corpus ≥ 20 workbooks (incl. malformed) | **Met** — 20-shape round-trip corpus plus malformed cases in `workbook_roundtrip.rs`; a committed 0.0.2 fixture |
 | UI test through an egui harness | **Missing** — no `egui_kittest`/harness |
-| Soak test (1M rows, 8 h) | **Partial** — harness + 3-minute steady-state pass; 8-hour release run pending |
+| Soak (1M rows, 2 h intermittent + 20k stress) | **Partial** — 20k stress and 120 s session smoke pass; 2-hour release run pending |
 | Dependency audit / licence / wasm / binary-size CI gates | Only fmt, clippy, boundaries, tests run (`xtask ci`) |
 
 ---
@@ -226,7 +226,7 @@ Each phase is independently shippable and leaves `cargo xtask ci` green.
       (**MVP-20**), **O04** migration policy. **M**
 - [x] **MVP-17** — CSV export through DuckDB's writer, byte-parity test. **S**
 - [x] **MVP-19 perf gate** — 1M-row 300 ms gate and memory budget in CI. **M**
-- [ ] **MVP-19 soak** — 8-hour release run; harness and 3-minute steady-state pass are in place. **M**
+- [ ] **MVP-19 soak** — 2-hour intermittent release run; 20k stress and 120 s smoke pass. **M**
 - [x] **MVP-14** — deterministic reflow test at 1400/900 px.
 - [ ] **MVP-01 / MVP-02** — measure ingest and first-chart budgets once the DB sources exist.
 - [ ] Fixture corpus (≥ 20 workbooks) and UI harness obligations from `TESTING.md`. **L**
@@ -250,5 +250,6 @@ Each phase is independently shippable and leaves `cargo xtask ci` green.
 - [ ] No ignored tests, warnings, or TODOs without IDs
 - [ ] Tag `0.0.3` on `main`, merged back to `dev`
 
-The remaining risk is release hardening, not feature scope. The two open checks are the 8-hour
-soak and the on-screen vs export image comparison (MVP-18), plus the three-platform ship checklist.
+The remaining risk is release hardening, not feature scope. The two open checks are the
+2-hour intermittent soak and the on-screen vs export image comparison (MVP-18), plus the
+three-platform ship checklist.

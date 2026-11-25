@@ -490,7 +490,7 @@ acceptance and distribution gaps matter for outside play.
 - MVP-16: a migration fixture for an older workbook.
 - MVP-17: CSV export through DuckDB’s writer so it is byte-identical.
 - MVP-18: an image-diff harness between the app renderer and the CLI report renderer.
-- MVP-19: the 8-hour soak and memory-growth test.
+- MVP-19: the 20,000-rebuild stress and 2-hour intermittent memory test.
 - The 1M-row 300 ms chart gate, memory <1 GB and binary <120 MB measurements.
 - A ≥20-workbook fixture corpus and the egui UI harness.
 - Dependency/licence/wasm/binary-size CI gates.

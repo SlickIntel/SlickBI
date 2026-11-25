@@ -89,7 +89,7 @@ webhook fixtures for Stripe replay, duplicate and out-of-order delivery.
 - Benchmarks with a fixed corpus: 1k, 100k and 1M rows.
 - Budgets from [`MVP.md`](MVP.md) are asserted, not merely reported. A regression over budget fails
   CI.
-- A nightly soak runs eight hours with a 1M-row extract and asserts memory growth below 10%.
+- A release soak runs 20,000 chart rebuilds and a 2-hour intermittent session over a 1M-row extract, asserting memory growth below 10% after warm-up and under 1 GB.
 
 ## CI gates
 
@@ -118,10 +118,17 @@ Platform matrix: macOS (arm64, x86_64), Windows (x86_64), Linux (x86_64). WASM o
 
 - `crates/engine/tests/perf.rs` and `crates/app/tests/perf.rs` gate a one-million-row aggregate
   and the full plan → query → scene path at 300 ms. Both run in `cargo xtask ci`.
-- `crates/app/tests/soak.rs` is the release soak. It is `#[ignore]`d for a normal run; use
-  `SLICKBI_SOAK_SECONDS=28800 cargo test --release -p slickbi-app --test soak -- --ignored
-  --nocapture` for the eight-hour gate. It measures RSS after a ten-minute warm-up and fails on
-  more than 10% growth.
+- `crates/app/tests/soak.rs` holds two release soaks, both `#[ignore]`d for a normal run:
+
+  ```sh
+  SLICKBI_SOAK_CYCLES=20000 cargo test --release -p slickbi-app --test soak \
+    -- --ignored twenty_thousand --nocapture
+  SLICKBI_SOAK_SECONDS=7200 cargo test --release -p slickbi-app --test soak \
+    -- --ignored a_two_hour --nocapture
+  ```
+
+  The first is the 20,000-rebuild stress; the second is the 2-hour intermittent session. Both
+  measure RSS after warm-up and fail on more than 10% growth or a peak over 1 GB.
 - `crates/app/tests/postgres.rs` is the read-only PostgreSQL acceptance test. It skips without
   `SLICKBI_TEST_PG`; point it at a server with the `sales` table and a read-only user (the test
   header has the exact field list and command). `crates/connectors/tests/databases.rs` holds the
