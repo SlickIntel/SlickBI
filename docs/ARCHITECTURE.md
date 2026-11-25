@@ -155,7 +155,13 @@ across a revision bump.
 | Scene | Layout and scale building for large results, using a bounded pool |
 | Render | wgpu device, queue and surface |
 
-The engine thread is single because a DuckDB connection is not `Sync`. Every submitted query
+The engine thread is single because a DuckDB connection is not `Sync`.
+
+The engine caps DuckDB at 512 MiB and four threads, and disables DuckDB’s external-file cache.
+The cap makes a desktop chart spill rather than take the machine, and the cache setting matters:
+repeated queries over a one-million-row Parquet view otherwise grew RSS from ~190 MB to ~1.7 GB in
+two minutes. With the settings, a repeated 1M-row chart holds at ~120 MB, and the 300 ms chart
+gate and the soak harness run in CI. Every submitted query
 carries a cancellation handle; superseded queries are interrupted rather than abandoned.
 
 ## Workbook format

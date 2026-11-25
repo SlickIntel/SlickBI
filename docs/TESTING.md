@@ -112,3 +112,17 @@ Platform matrix: macOS (arm64, x86_64), Windows (x86_64), Linux (x86_64). WASM o
 - One "realistic" fixture of about 50k rows to catch type and encoding problems.
 - No fixture may contain a name, email, address or any other personal data, even fake-looking data
   that could be mistaken for real.
+
+
+## Performance, soak and real databases
+
+- `crates/engine/tests/perf.rs` and `crates/app/tests/perf.rs` gate a one-million-row aggregate
+  and the full plan → query → scene path at 300 ms. Both run in `cargo xtask ci`.
+- `crates/app/tests/soak.rs` is the release soak. It is `#[ignore]`d for a normal run; use
+  `SLICKBI_SOAK_SECONDS=28800 cargo test --release -p slickbi-app --test soak -- --ignored
+  --nocapture` for the eight-hour gate. It measures RSS after a ten-minute warm-up and fails on
+  more than 10% growth.
+- `crates/app/tests/postgres.rs` is the read-only PostgreSQL acceptance test. It skips without
+  `SLICKBI_TEST_PG`; point it at a server with the `sales` table and a read-only user (the test
+  header has the exact field list and command). `crates/connectors/tests/databases.rs` holds the
+  connector-level PostgreSQL and MySQL tests behind the same environment variables.
