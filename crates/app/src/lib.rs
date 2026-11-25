@@ -164,25 +164,57 @@ impl RecentFiles {
 
 /// The file where the recent-workbook list is stored for this platform.
 pub fn recent_files_path() -> Option<PathBuf> {
+    config_dir().map(|dir| dir.join("recent.json"))
+}
+
+/// The file where the application log is appended.
+pub fn log_path() -> Option<PathBuf> {
+    config_dir().map(|dir| dir.join("slickbi.log"))
+}
+
+/// Appends a line to the application log, if a configuration directory is available.
+pub fn append_log(message: &str) {
+    use std::io::Write;
+
+    let Some(path) = log_path() else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).ok();
+    }
+    let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+    else {
+        return;
+    };
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0);
+    let _ = writeln!(file, "[{seconds}] {message}");
+}
+
+/// The per-user directory SlickBI uses for settings and logs.
+fn config_dir() -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
-    let path = std::env::var_os("HOME").map(|home| {
+    let dir = std::env::var_os("HOME").map(|home| {
         PathBuf::from(home)
             .join("Library")
             .join("Application Support")
             .join("SlickBI")
-            .join("recent.json")
     });
     #[cfg(target_os = "windows")]
-    let path = std::env::var_os("APPDATA")
-        .map(|appdata| PathBuf::from(appdata).join("SlickBI").join("recent.json"));
+    let dir = std::env::var_os("APPDATA").map(|appdata| PathBuf::from(appdata).join("SlickBI"));
     #[cfg(all(unix, not(target_os = "macos")))]
-    let path = std::env::var_os("XDG_CONFIG_HOME")
+    let dir = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
-        .map(|base| base.join("slickbi").join("recent.json"));
+        .map(|base| base.join("slickbi"));
     #[cfg(not(any(target_os = "macos", target_os = "windows", unix)))]
-    let path = None;
-    path
+    let dir = None;
+    dir
 }
 
 /// The application state.
@@ -1784,8 +1816,13 @@ impl Session {
 
     /// Exports the active worksheet's result as CSV.
     pub fn export_csv(&mut self, path: &Path) -> Result<(), SessionError> {
-        let (_, batches) = self.execute_active()?;
-        std::fs::write(path, to_csv(&batches))?;
+        let (query, _) = self.execute_active()?;
+        let sql = format!("COPY ({}) TO ? (FORMAT CSV, HEADER)", query.sql);
+        let mut params = query.params.clone();
+        params.push(slickbi_calc::ParamValue::Text(
+            path.to_string_lossy().into_owned(),
+        ));
+        self.engine.execute(&sql, &params)?;
         Ok(())
     }
 
@@ -2498,6 +2535,21 @@ fn new_worksheet(id: WorksheetId, name: String, model: DataModelId) -> Worksheet
     }
 }
 
+/// The scale a report canvas uses at a given display width.
+pub fn report_display_scale(canvas_width: f64, available_width: f64) -> f64 {
+    (available_width / canvas_width.max(1.0)).clamp(0.2, 1.4)
+}
+
+/// Scales a report frame by a display scale.
+pub fn scaled_frame(frame: &slickbi_spec::Rect, scale: f64) -> slickbi_spec::Rect {
+    slickbi_spec::Rect {
+        x: frame.x * scale,
+        y: frame.y * scale,
+        width: frame.width * scale,
+        height: frame.height * scale,
+    }
+}
+
 fn grid_frame(index: usize, canvas: slickbi_spec::Canvas) -> slickbi_spec::Rect {
     let columns = 2;
     let cell_width = canvas.width / columns as f64;
@@ -2509,45 +2561,6 @@ fn grid_frame(index: usize, canvas: slickbi_spec::Canvas) -> slickbi_spec::Rect 
         y: row as f64 * cell_height,
         width: cell_width,
         height: cell_height,
-    }
-}
-
-fn to_csv(batches: &[slickbi_engine::arrow::record_batch::RecordBatch]) -> String {
-    use slickbi_engine::arrow::util::display::array_value_to_string;
-
-    let Some(first) = batches.first() else {
-        return String::new();
-    };
-    let header = first
-        .schema()
-        .fields()
-        .iter()
-        .map(|field| csv_field(field.name()))
-        .collect::<Vec<_>>()
-        .join(",");
-
-    let mut out = String::new();
-    out.push_str(&header);
-    out.push('\n');
-    for batch in batches {
-        for row in 0..batch.num_rows() {
-            let values = (0..batch.num_columns())
-                .map(|column| {
-                    csv_field(&array_value_to_string(batch.column(column), row).unwrap_or_default())
-                })
-                .collect::<Vec<_>>();
-            out.push_str(&values.join(","));
-            out.push('\n');
-        }
-    }
-    out
-}
-
-fn csv_field(value: &str) -> String {
-    if value.contains([',', '"', '\n']) {
-        format!("\"{}\"", value.replace('"', "\"\""))
-    } else {
-        value.to_owned()
     }
 }
 
@@ -2647,6 +2660,47 @@ mod tests {
         let mut session = Session::new();
         session.load_file(&path, SourceFormat::Csv).expect("loads");
         (session, path)
+    }
+
+    #[test]
+    fn a_report_reflows_without_overlap_at_1400_and_900() {
+        let canvas = slickbi_spec::Canvas::standard();
+        let frames: Vec<slickbi_spec::Rect> =
+            (0..4).map(|index| grid_frame(index, canvas)).collect();
+        for width in [1400.0_f64, 900.0] {
+            let scale = report_display_scale(canvas.width, width);
+            let scaled: Vec<slickbi_spec::Rect> = frames
+                .iter()
+                .map(|frame| scaled_frame(frame, scale))
+                .collect();
+            for frame in &scaled {
+                assert!(
+                    frame.x >= 0.0 && frame.y >= 0.0,
+                    "a frame starts inside the canvas at {width}: {frame:?}"
+                );
+                assert!(
+                    frame.x + frame.width <= width + 0.01,
+                    "a frame fits horizontally at {width}: {frame:?}"
+                );
+                assert!(
+                    frame.y + frame.height <= canvas.height * scale + 0.01,
+                    "a frame fits vertically at {width}: {frame:?}"
+                );
+                assert!(
+                    frame.width > 40.0 && frame.height > 30.0,
+                    "a frame stays above the minimum size at {width}: {frame:?}"
+                );
+            }
+            for (index, a) in scaled.iter().enumerate() {
+                for b in &scaled[index + 1..] {
+                    let overlap = a.x < b.x + b.width
+                        && b.x < a.x + a.width
+                        && a.y < b.y + b.height
+                        && b.y < a.y + a.height;
+                    assert!(!overlap, "frames overlap at {width}: {a:?} / {b:?}");
+                }
+            }
+        }
     }
 
     #[test]
@@ -3510,6 +3564,39 @@ mod tests {
 
         std::fs::remove_file(&path).ok();
         std::fs::remove_file(&out).ok();
+    }
+
+    #[test]
+    fn csv_export_matches_a_duckdb_copy() {
+        let (mut session, path) = loaded();
+        session.assign(Shelf::X, &FieldId::new("region"));
+        session.assign(Shelf::Y, &FieldId::new("amount"));
+        session.set_sort(Shelf::X, false);
+
+        let exported = temp("csv-parity.csv");
+        session.export_csv(&exported).expect("exports");
+
+        let expected = temp("csv-parity-duckdb.csv");
+        let (query, _) = session.execute_active().expect("plans");
+        let sql = format!("COPY ({}) TO ? (FORMAT CSV, HEADER)", query.sql);
+        let mut params = query.params.clone();
+        params.push(slickbi_calc::ParamValue::Text(
+            expected.to_string_lossy().into_owned(),
+        ));
+        session
+            .engine
+            .execute(&sql, &params)
+            .expect("DuckDB writes the reference");
+
+        assert_eq!(
+            std::fs::read(&exported).expect("exported bytes"),
+            std::fs::read(&expected).expect("reference bytes"),
+            "the app export is byte-identical to DuckDB's writer"
+        );
+
+        std::fs::remove_file(&path).ok();
+        std::fs::remove_file(&exported).ok();
+        std::fs::remove_file(&expected).ok();
     }
 
     #[test]

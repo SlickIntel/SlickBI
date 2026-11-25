@@ -12,6 +12,22 @@ use slickbi_scene::{Bar, LEGEND_HEIGHT, Scene, SeriesKind, TITLE_SPACE};
 use slickbi_spec::{Agg, Channel, DataType, FieldId, FilterOp, Mark, ParamId, Role, Scalar};
 
 fn main() -> eframe::Result {
+    std::panic::set_hook(Box::new(|info| {
+        let message = format!("panic: {info}");
+        slickbi_app::append_log(&message);
+        eprintln!("{message}");
+    }));
+    slickbi_app::append_log(&format!(
+        "start SlickBI {} on {} {} ({})",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        if cfg!(debug_assertions) {
+            "debug"
+        } else {
+            "release"
+        }
+    ));
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1320.0, 860.0])
@@ -71,6 +87,8 @@ struct SlickBiApp {
     sheet_pick: Option<SheetPick>,
     show_start: bool,
     start_error: Option<String>,
+    notice: Option<String>,
+    known_issues_open: bool,
     recent: RecentFiles,
     current_workbook: Option<PathBuf>,
 
@@ -136,6 +154,8 @@ impl SlickBiApp {
             sheet_pick: None,
             show_start: true,
             start_error: None,
+            notice: None,
+            known_issues_open: false,
             recent: RecentFiles::load(),
             current_workbook: None,
             calc_open: false,
@@ -219,15 +239,61 @@ impl SlickBiApp {
         self.show_start = false;
         self.current_workbook = None;
         self.start_error = None;
+        self.notice = None;
         self.mode = Mode::Charts;
     }
 
     fn report_error(&mut self, message: String) {
+        slickbi_app::append_log(&message);
         if self.show_start {
             self.start_error = Some(message);
         } else {
-            eprintln!("{message}");
+            self.notice = Some(message);
         }
+    }
+
+    /// The text testers can copy into a bug report.
+    fn diagnostics(&self) -> String {
+        format!(
+            "SlickBI {}\nOS: {} {}\nProfile: {}\nWorkbook: {}\nWorksheets: {}\nSource: {}\nRecent file: {}\nLog: {}",
+            env!("CARGO_PKG_VERSION"),
+            std::env::consts::OS,
+            std::env::consts::ARCH,
+            if cfg!(debug_assertions) {
+                "debug"
+            } else {
+                "release"
+            },
+            self.current_workbook
+                .as_ref()
+                .map(|path| path.display().to_string())
+                .unwrap_or_else(|| "(unsaved)".to_owned()),
+            self.session.worksheet_count(),
+            if self.session.is_live() {
+                "live database"
+            } else {
+                "file or snapshot"
+            },
+            slickbi_app::recent_files_path()
+                .map(|path| path.display().to_string())
+                .unwrap_or_else(|| "(none)".to_owned()),
+            slickbi_app::log_path()
+                .map(|path| path.display().to_string())
+                .unwrap_or_else(|| "(none)".to_owned()),
+        )
+    }
+
+    fn open_log_folder(&self) {
+        let Some(log) = slickbi_app::log_path() else {
+            return;
+        };
+        let folder = log.parent().unwrap_or(&log);
+        #[cfg(target_os = "macos")]
+        let _ = std::process::Command::new("open").arg(folder).spawn();
+        #[cfg(target_os = "windows")]
+        let _ = std::process::Command::new("explorer").arg(folder).spawn();
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let _ = std::process::Command::new("xdg-open").arg(folder).spawn();
     }
 
     /// Opens a saved workbook and records it in the recent list.
@@ -238,6 +304,7 @@ impl SlickBiApp {
                 self.current_workbook = Some(path);
                 self.show_start = false;
                 self.start_error = None;
+                self.notice = None;
                 self.mode = Mode::Charts;
             }
             Err(error) => {
@@ -277,6 +344,7 @@ impl SlickBiApp {
                     self.current_workbook = None;
                     self.show_start = false;
                     self.start_error = None;
+                    self.notice = None;
                     self.mode = Mode::Charts;
                 }
                 ui.add_space(6.0);
@@ -315,6 +383,7 @@ impl SlickBiApp {
                             self.current_workbook = None;
                             self.show_start = false;
                             self.start_error = None;
+                            self.notice = None;
                             self.mode = Mode::Charts;
                         }
                         Err(error) => self.start_error = Some(error.to_string()),
@@ -370,6 +439,13 @@ impl SlickBiApp {
                     .weak()
                     .small(),
                 );
+                ui.add_space(8.0);
+                if ui
+                    .small_button("Known issues & diagnostics")
+                    .clicked()
+                {
+                    self.known_issues_open = true;
+                }
             });
         });
     }
@@ -426,8 +502,11 @@ impl SlickBiApp {
                         Ok(()) => {
                             self.recent.remember(&path);
                             self.current_workbook = Some(path);
+                            self.notice = None;
                         }
-                        Err(error) => eprintln!("failed to save: {error}"),
+                        Err(error) => {
+                            self.report_error(format!("Could not save {}: {error}", path.display()))
+                        }
                     }
                 }
             }
@@ -440,8 +519,11 @@ impl SlickBiApp {
                     Ok(()) => {
                         self.recent.remember(&path);
                         self.current_workbook = Some(path);
+                        self.notice = None;
                     }
-                    Err(error) => eprintln!("failed to save: {error}"),
+                    Err(error) => {
+                        self.report_error(format!("Could not save {}: {error}", path.display()))
+                    }
                 }
             }
 
@@ -453,7 +535,7 @@ impl SlickBiApp {
                             .save_file()
                             && let Err(error) = self.session.export_csv(&path)
                         {
-                            eprintln!("failed to export CSV: {error}");
+                            self.report_error(format!("Could not export CSV: {error}"));
                         }
                         ui.close();
                     }
@@ -463,7 +545,7 @@ impl SlickBiApp {
                             .save_file()
                             && let Err(error) = self.session.export_parquet(&path)
                         {
-                            eprintln!("failed to export Parquet: {error}");
+                            self.report_error(format!("Could not export Parquet: {error}"));
                         }
                         ui.close();
                     }
@@ -473,7 +555,7 @@ impl SlickBiApp {
                             .save_file()
                             && let Err(error) = self.session.export_extract(&path)
                         {
-                            eprintln!("failed to write the extract: {error}");
+                            self.report_error(format!("Could not write the extract: {error}"));
                         }
                         ui.close();
                     }
@@ -482,6 +564,21 @@ impl SlickBiApp {
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.add_space(4.0);
+                ui.menu_button("Help", |ui| {
+                    if ui.button("Copy diagnostics").clicked() {
+                        let text = self.diagnostics();
+                        ui.ctx().copy_text(text);
+                        ui.close();
+                    }
+                    if ui.button("Open log folder").clicked() {
+                        self.open_log_folder();
+                        ui.close();
+                    }
+                    if ui.button("Known issues").clicked() {
+                        self.known_issues_open = true;
+                        ui.close();
+                    }
+                });
                 if ui
                     .button(if self.dark { "☀ Light" } else { "☾ Dark" })
                     .on_hover_text("Toggle the light and dark interface")
@@ -504,6 +601,18 @@ impl SlickBiApp {
                 }
             });
         });
+
+        if let Some(notice) = self.notice.clone() {
+            ui.horizontal(|ui| {
+                ui.colored_label(
+                    egui::Color32::from_rgb(0xB0, 0x30, 0x20),
+                    format!("⚠ {notice}"),
+                );
+                if ui.small_button("×").clicked() {
+                    self.notice = None;
+                }
+            });
+        }
     }
 
     fn charts_ui(&mut self, ui: &mut egui::Ui) {
@@ -1528,7 +1637,8 @@ impl SlickBiApp {
         ui.add_space(6.0);
 
         let available = ui.available_size();
-        let scale = (available.x / report.canvas.width as f32).clamp(0.2, 1.4);
+        let scale =
+            slickbi_app::report_display_scale(report.canvas.width, f64::from(available.x)) as f32;
         let size = egui::vec2(
             report.canvas.width as f32 * scale,
             report.canvas.height as f32 * scale,
@@ -1543,16 +1653,13 @@ impl SlickBiApp {
         let mut jump = None;
 
         for (index, element) in report.elements.iter().enumerate() {
+            let frame = slickbi_app::scaled_frame(&element.frame, f64::from(scale));
             let rect = egui::Rect::from_min_size(
                 egui::pos2(
-                    canvas_rect.min.x + element.frame.x as f32 * scale,
-                    canvas_rect.min.y + element.frame.y as f32 * scale,
+                    canvas_rect.min.x + frame.x as f32,
+                    canvas_rect.min.y + frame.y as f32,
                 ),
-                egui::vec2(
-                    element.frame.width as f32 * scale,
-                    element.frame.height as f32 * scale,
-                )
-                .max(egui::vec2(40.0, 30.0)),
+                egui::vec2(frame.width as f32, frame.height as f32).max(egui::vec2(40.0, 30.0)),
             );
 
             match &element.kind {
@@ -2036,13 +2143,52 @@ impl SlickBiApp {
         self.parameters_open = true;
         self.reset_parameter_editor();
     }
-
     fn reset_parameter_editor(&mut self) {
         self.parameter_editing = None;
         self.parameter_name.clear();
         self.parameter_type = DataType::Number;
         self.parameter_value.clear();
         self.parameter_error = None;
+    }
+
+    fn known_issues_window(&mut self, ctx: &egui::Context) {
+        if !self.known_issues_open {
+            return;
+        }
+        let mut open = true;
+        egui::Window::new("Known issues & diagnostics")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .default_width(500.0)
+            .show(ctx, |ui| {
+                ui.label(egui::RichText::new("Known issues in this alpha").strong());
+                for issue in [
+                    "No undo or redo yet (planned for 0.1.0).",
+                    "No autosave; save a workbook before closing.",
+                    "Database passwords are session-only and never stored.",
+                    "Live database mode refuses calculations, type overrides, text-pattern filters, and date filters on SQLite; connect with Snapshot for those.",
+                    "Relationships, joins and multi-table examples arrive in 0.2.0.",
+                    "Export is CSV, Parquet or PNG; PDF and SVG are 0.0.4.",
+                    "The full example gallery is in progress; the sample report is on the Start screen.",
+                ] {
+                    ui.label(format!("• {issue}"));
+                }
+                ui.add_space(8.0);
+                ui.separator();
+                ui.label(egui::RichText::new(self.diagnostics()).monospace().small());
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Copy diagnostics").clicked() {
+                        let text = self.diagnostics();
+                        ui.ctx().copy_text(text);
+                    }
+                    if ui.button("Open log folder").clicked() {
+                        self.open_log_folder();
+                    }
+                });
+            });
+        self.known_issues_open = open;
     }
 
     fn format_window(&mut self, ctx: &egui::Context) {
@@ -2301,8 +2447,16 @@ impl SlickBiApp {
             &table,
             self.connect_live,
         ) {
-            Ok(()) => self.close_connect(),
-            Err(error) => self.connect_error = Some(error.to_string()),
+            Ok(()) => {
+                self.show_start = false;
+                self.current_workbook = None;
+                self.notice = None;
+                self.close_connect();
+            }
+            Err(error) => {
+                self.connect_error = Some(error.to_string());
+                slickbi_app::append_log(&format!("database connection failed: {error}"));
+            }
         }
     }
 
@@ -2535,6 +2689,7 @@ impl eframe::App for SlickBiApp {
         if self.show_start {
             self.start_screen(ui);
             self.sheet_window(ui.ctx());
+            self.known_issues_window(ui.ctx());
             return;
         }
 
@@ -2577,6 +2732,7 @@ impl eframe::App for SlickBiApp {
         self.rename_window(ui.ctx());
         self.folder_window(ui.ctx());
         self.parameters_window(ui.ctx());
+        self.known_issues_window(ui.ctx());
         self.description_window(ui.ctx());
     }
 }

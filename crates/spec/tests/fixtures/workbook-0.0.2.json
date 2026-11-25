@@ -1,0 +1,84 @@
+{
+  "format_version": 1,
+  "id": "old-0.0.2",
+  "meta": {
+    "name": "A 0.0.2 workbook"
+  },
+  "connections": [
+    {
+      "id": "c1",
+      "name": "sales.csv",
+      "kind": "csv",
+      "location": "sales.csv",
+      "read_only": true
+    }
+  ],
+  "models": [
+    {
+      "id": "m1",
+      "name": "Data",
+      "tables": [
+        {
+          "id": "data",
+          "name": "data",
+          "columns": [
+            {
+              "id": "col_0",
+              "name": "region",
+              "data_type": "text",
+              "nullable": false
+            },
+            {
+              "id": "col_1",
+              "name": "amount",
+              "data_type": "number",
+              "nullable": false
+            }
+          ]
+        }
+      ],
+      "fields": [
+        {
+          "id": "region",
+          "name": "Region",
+          "table": "data",
+          "source": {
+            "kind": "column",
+            "column": "col_0"
+          },
+          "role": "dimension",
+          "data_type": "text"
+        },
+        {
+          "id": "amount",
+          "name": "Amount",
+          "table": "data",
+          "source": {
+            "kind": "column",
+            "column": "col_1"
+          },
+          "role": "measure",
+          "data_type": "number"
+        }
+      ]
+    }
+  ],
+  "worksheets": [
+    {
+      "id": "ws1",
+      "name": "Sheet 1",
+      "model": "m1",
+      "mark": "bar",
+      "encoding": {
+        "x": {
+          "field": "region"
+        },
+        "y": {
+          "field": "amount",
+          "agg": "sum"
+        }
+      }
+    }
+  ],
+  "reports": []
+}

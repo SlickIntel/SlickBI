@@ -4,10 +4,10 @@ use std::collections::BTreeMap;
 
 use slickbi_spec::{
     Agg, Canvas, Channel, ChartElement, Column, Connection, ConnectionKind, DataModel, DataType,
-    Element, ElementId, ElementKind, Encoding, Field, FieldSource, Filter, FilterOp, Mark,
-    Overrides, ParamId, Parameter, Rect, Report, ReportId, ReportTarget, Role, Scalar, Table,
-    TextAlign, TextElement, Theme, ValidationError, Workbook, WorkbookId, WorkbookMeta, Worksheet,
-    WorksheetId,
+    Element, ElementId, ElementKind, Encoding, Field, FieldFormat, FieldId, FieldSource, Filter,
+    FilterOp, Mark, Overrides, ParamId, Parameter, Rect, Report, ReportId, ReportTarget, Role,
+    Scalar, Table, TextAlign, TextElement, Theme, ValidationError, Workbook, WorkbookId,
+    WorkbookMeta, Worksheet, WorksheetId,
 };
 
 fn column(id: &str, data_type: DataType) -> Column {
@@ -437,4 +437,214 @@ fn duplicate_parameter_names_are_rejected() {
         error,
         ValidationError::DuplicateParameterName { .. }
     ));
+}
+
+#[test]
+fn a_0_0_2_workbook_opens_with_todays_defaults() {
+    let workbook = Workbook::load_str(include_str!("fixtures/workbook-0.0.2.json"))
+        .expect("the older workbook opens");
+    assert_eq!(workbook.format_version, slickbi_spec::FORMAT_VERSION);
+    assert_eq!(workbook.worksheets.len(), 1);
+    assert!(workbook.parameters.is_empty(), "parameters did not exist");
+
+    let region = workbook.models[0]
+        .fields
+        .iter()
+        .find(|field| field.name == "Region")
+        .expect("Region");
+    assert_eq!(region.id, FieldId::new("region"));
+    assert!(region.folder.is_none(), "folder defaults to none");
+    assert!(!region.hidden, "hidden defaults to false");
+    assert!(region.format.is_none());
+    assert!(region.description.is_none());
+
+    let encoding = &workbook.worksheets[0].encoding;
+    assert_eq!(
+        encoding.x.as_ref().expect("x shelf").field,
+        FieldId::new("region")
+    );
+    assert_eq!(
+        encoding.y.as_ref().expect("y shelf").field,
+        FieldId::new("amount")
+    );
+    assert_eq!(encoding.y.as_ref().expect("y shelf").agg, Agg::Sum);
+}
+
+#[test]
+fn a_corpus_of_twenty_workbook_shapes_round_trips() {
+    let filter = |field: &str, op: FilterOp, values: Vec<Scalar>| Filter {
+        field: FieldId::new(field),
+        op,
+        values,
+        parameter: None,
+    };
+    let with_filter = |filter: Filter| {
+        let mut book = sample_workbook();
+        book.worksheets[0].filters.push(filter);
+        book
+    };
+
+    let mut corpus: Vec<(&str, Workbook)> = vec![("base", sample_workbook())];
+    for (label, mark) in [
+        ("bar", Mark::Bar),
+        ("line", Mark::Line),
+        ("area", Mark::Area),
+        ("point", Mark::Point),
+        ("rect", Mark::Rect),
+        ("pie", Mark::Arc),
+        ("donut", Mark::Donut),
+        ("kpi", Mark::Text),
+        ("table", Mark::Table),
+    ] {
+        let mut book = sample_workbook();
+        book.worksheets[0].mark = mark;
+        corpus.push((label, book));
+    }
+    corpus.push((
+        "equal",
+        with_filter(filter(
+            "f-region",
+            FilterOp::Equal,
+            vec![Scalar::Text("EMEA".into())],
+        )),
+    ));
+    corpus.push((
+        "not-equal",
+        with_filter(filter(
+            "f-region",
+            FilterOp::NotEqual,
+            vec![Scalar::Text("EMEA".into())],
+        )),
+    ));
+    corpus.push((
+        "in",
+        with_filter(filter(
+            "f-region",
+            FilterOp::In,
+            vec![Scalar::Text("EMEA".into()), Scalar::Text("APAC".into())],
+        )),
+    ));
+    corpus.push((
+        "contains",
+        with_filter(filter(
+            "f-region",
+            FilterOp::Contains,
+            vec![Scalar::Text("EM".into())],
+        )),
+    ));
+    corpus.push((
+        "between",
+        with_filter(filter(
+            "f-amount",
+            FilterOp::Between,
+            vec![Scalar::Number(1.0), Scalar::Number(10.0)],
+        )),
+    ));
+    corpus.push((
+        "is-null",
+        with_filter(filter("f-region", FilterOp::IsNull, vec![])),
+    ));
+
+    let mut sorted = sample_workbook();
+    sorted.worksheets[0].sort.push(slickbi_spec::SortKey {
+        field: FieldId::new("f-amount"),
+        agg: Agg::Sum,
+        descending: true,
+    });
+    sorted.worksheets[0].limit = Some(50);
+    corpus.push(("sort-limit", sorted));
+
+    let mut parameterized = sample_workbook();
+    parameterized.parameters.push(Parameter {
+        id: ParamId::new("p-region"),
+        name: "Region choice".into(),
+        data_type: DataType::Text,
+        value: Scalar::Text("EMEA".into()),
+    });
+    parameterized.worksheets[0].filters.push(Filter {
+        field: FieldId::new("f-region"),
+        op: FilterOp::Equal,
+        values: vec![],
+        parameter: Some(ParamId::new("p-region")),
+    });
+    corpus.push(("parameter-filter", parameterized));
+
+    let mut presented = sample_workbook();
+    presented.models[0].fields[0].folder = Some("Geography".into());
+    presented.models[0].fields[1].hidden = true;
+    presented.models[0].fields[2].format = Some(FieldFormat::Number {
+        decimals: 2,
+        thousands: true,
+        currency: Some("$".into()),
+    });
+    presented.models[0].fields[0].description = Some("Sales region".into());
+    corpus.push(("presentation", presented));
+
+    let mut reported = sample_workbook();
+    reported.reports[0].theme = Some("slate".into());
+    if let ElementKind::Chart { chart } = &mut reported.reports[0].elements[1].kind {
+        chart.overrides.show_axes = Some(false);
+        chart.overrides.padding = Some(8.0);
+    }
+    corpus.push(("report-overrides", reported));
+
+    assert_eq!(corpus.len(), 20, "the corpus has twenty shapes");
+    for (label, book) in &corpus {
+        book.validate()
+            .unwrap_or_else(|error| panic!("{label}: {error}"));
+        let json = book.to_json_string().expect("serialises");
+        let back = Workbook::load_str(&json).unwrap_or_else(|error| panic!("{label}: {error}"));
+        assert_eq!(&back, book, "{label} round-trips without changing");
+    }
+}
+
+#[test]
+fn malformed_workbooks_are_refused() {
+    let base = serde_json::to_value(sample_workbook()).expect("json");
+
+    let mut missing_version = base.clone();
+    missing_version
+        .as_object_mut()
+        .expect("object")
+        .remove("format_version");
+    assert!(Workbook::from_json_str(&missing_version.to_string()).is_err());
+
+    let mut unknown = base.clone();
+    unknown["unexpected"] = serde_json::json!(true);
+    assert!(Workbook::from_json_str(&unknown.to_string()).is_err());
+
+    let mut duplicate = sample_workbook();
+    duplicate.worksheets[1].id = duplicate.worksheets[0].id.clone();
+    assert!(
+        matches!(
+            duplicate.validate(),
+            Err(ValidationError::DuplicateId { .. })
+        ),
+        "duplicate worksheet ids are refused"
+    );
+
+    let mut unknown_model = sample_workbook();
+    unknown_model.worksheets[0].model = "missing".into();
+    assert!(
+        matches!(
+            unknown_model.validate(),
+            Err(ValidationError::UnknownModel { .. })
+        ),
+        "a missing model is refused"
+    );
+
+    let mut unknown_parameter = sample_workbook();
+    unknown_parameter.worksheets[0].filters.push(Filter {
+        field: FieldId::new("f-region"),
+        op: FilterOp::Equal,
+        values: vec![],
+        parameter: Some(ParamId::new("missing")),
+    });
+    assert!(
+        matches!(
+            unknown_parameter.validate(),
+            Err(ValidationError::UnknownParameter { .. })
+        ),
+        "a missing parameter binding is refused"
+    );
 }

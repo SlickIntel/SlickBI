@@ -8,9 +8,9 @@ everything to your own disk.
 
 ## Status
 
-Pre-alpha. The repository currently contains the specification and the beginning of the core
-libraries. Nothing is installable yet. The MVP target is 0.0.3 — see [`docs/MVP.md`](docs/MVP.md)
-and [`docs/RELEASES.md`](docs/RELEASES.md).
+Alpha. The MVP-scope features are implemented and a macOS alpha bundle can be built with
+[`scripts/package-macos.sh`](scripts/package-macos.sh). The MVP target is 0.0.3 — see
+[`docs/MVP.md`](docs/MVP.md), [`docs/ALPHA.md`](docs/ALPHA.md) and [`docs/RELEASES.md`](docs/RELEASES.md).
 
 ## What is free
 
@@ -29,6 +29,7 @@ and published reports. See [`docs/PRODUCT.md`](docs/PRODUCT.md).
 | [`docs/FEATURES.md`](docs/FEATURES.md) | The backlog, by feature ID |
 | [`docs/RELEASES.md`](docs/RELEASES.md) | Release plan and exit criteria |
 | [`docs/MVP.md`](docs/MVP.md) | MVP boundary, acceptance criteria, demo script |
+| [`docs/ALPHA.md`](docs/ALPHA.md) | How to run the alpha, known issues and how to report a bug |
 | [`docs/EXAMPLE_DATASETS.md`](docs/EXAMPLE_DATASETS.md) | Launch example datasets and their requirements |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System design |
 | [`docs/TESTING.md`](docs/TESTING.md) | Test strategy and CI gates |

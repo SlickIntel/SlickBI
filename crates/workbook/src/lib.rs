@@ -261,6 +261,22 @@ mod tests {
     }
 
     #[test]
+    fn an_older_workbook_archive_opens() {
+        let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+        zip.start_file(WORKBOOK_ENTRY, SimpleFileOptions::default())
+            .expect("starts");
+        zip.write_all(include_str!("../../spec/tests/fixtures/workbook-0.0.2.json").as_bytes())
+            .expect("writes");
+        let bytes = zip.finish().expect("finishes").into_inner();
+
+        let scz = Scz::from_bytes(&bytes).expect("the older archive opens");
+        assert_eq!(scz.workbook().format_version, slickbi_spec::FORMAT_VERSION);
+        assert_eq!(scz.workbook().worksheets.len(), 1);
+        assert!(scz.workbook().parameters.is_empty());
+        assert_eq!(scz.workbook().worksheets[0].name, "Sheet 1");
+    }
+
+    #[test]
     fn a_malformed_extract_entry_is_rejected() {
         let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
         zip.start_file(WORKBOOK_ENTRY, SimpleFileOptions::default())
