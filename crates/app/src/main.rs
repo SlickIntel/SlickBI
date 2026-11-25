@@ -13,9 +13,19 @@ use slickbi_spec::{Agg, Channel, DataType, FieldId, FilterOp, Mark, ParamId, Rol
 
 fn main() -> eframe::Result {
     std::panic::set_hook(Box::new(|info| {
-        let message = format!("panic: {info}");
-        slickbi_app::append_log(&message);
-        eprintln!("{message}");
+        let payload = info.payload();
+        let message = payload
+            .downcast_ref::<&str>()
+            .map(|message| (*message).to_owned())
+            .or_else(|| payload.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "non-string panic payload".to_owned());
+        let location = info
+            .location()
+            .map(|location| format!("{}:{}", location.file(), location.line()))
+            .unwrap_or_else(|| "unknown location".to_owned());
+        let line = format!("panic at {location}: {message}");
+        slickbi_app::append_log(&line);
+        eprintln!("{line}");
     }));
     slickbi_app::append_log(&format!(
         "start SlickBI {} on {} {} ({})",
