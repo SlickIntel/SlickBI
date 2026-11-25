@@ -27,3 +27,4 @@ serde_json.workspace = true
 
 [dev-dependencies]
 rusqlite = { version = "0.32", features = ["bundled"] }
+slickbi-render.workspace = true

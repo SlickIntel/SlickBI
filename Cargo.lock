@@ -4842,6 +4842,7 @@ dependencies = [
  "slickbi-engine",
  "slickbi-model",
  "slickbi-planner",
+ "slickbi-render",
  "slickbi-scene",
  "slickbi-spec",
  "slickbi-workbook",
