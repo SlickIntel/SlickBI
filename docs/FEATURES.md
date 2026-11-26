@@ -193,7 +193,7 @@ leaving the machine on our behalf.
 |---|---|---|---|---|
 | O01 | Published `.scz` specification, per format version | F | 0.0.3 | done |
 | O02 | JSON Schema generated from the implementation and published | F | 0.0.3 | done |
-| O03 | Example workbooks and conformance fixtures | F | 0.1.0 | planned |
+| O03 | Example workbooks and conformance fixtures | F | 0.1.0 | in progress |
 | O04 | Versioning and migration policy | F | 0.0.3 | done |
 | O05 | Format changelog | F | 0.1.0 | planned |
 | O06 | Reference reader: a small sample that opens `.scz` without SlickBI | F | 0.2.0 | planned |
