@@ -46,12 +46,12 @@ file. Recent workbooks are remembered.
 
 ## Known issues
 
-- **No undo or redo** yet (0.1.0). **No autosave.** Save often.
+- **No undo or redo** yet (0.1.4). **No autosave.** Save often.
 - Database passwords are session-only and never written anywhere.
 - **Live database mode** refuses calculations, type overrides, text-pattern filters, and date
   filters on SQLite. Connect with **Snapshot** for those. Live is the default.
 - Relationships, joins and multi-table examples are 0.2.0.
-- Export is CSV, Parquet or PNG; PDF and SVG are 0.0.4.
+- Export is CSV, Parquet or PNG; PDF and SVG are 0.1.1.
 - There is no automatic crash reporting or telemetry.
 - The gallery loads the playable sample of each example; the full-size datasets (up to 15M rows)
   are generated separately and are not bundled in the app. The DS02 spreadsheet copies (XLSX, ODS,

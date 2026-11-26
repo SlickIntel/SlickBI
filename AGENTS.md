@@ -26,7 +26,7 @@ issues reference those IDs so the reason for a change is never a matter of memor
 
 ### Naming
 
-- **`0.0.3`** is a release version (the alpha "Workbench"); it is not a project item number.
+- **`0.0.3`** is the internal MVP candidate; **`0.1.0`** is the first released MVP. Neither is a project item number.
 - **`MVP-01` … `MVP-20`** are acceptance criteria in `MVP.md`, not milestones. Use the full ID.
 - **`DS01` … `DS15`** are example dataset IDs in `EXAMPLE_DATASETS.md`; data-source features use
   `D01` … `D19`.
@@ -160,12 +160,16 @@ If a task seems to need something in those buckets, stop and raise it before wri
 
 | Phase | Pattern | Rules |
 |---|---|---|
-| Alpha | `0.0.x` | Unstable. Anything may change, including the workbook format. Not advertised. |
-| Beta | `0.x.y` | Public and sellable. New features bump `x`, breaking changes bump `y`, fixes bump the patch. Workbooks always migrate. |
-| Stable | `X.Y.Z` | Standard semantic versioning, format frozen within a major version. |
+| Pre-MVP alpha | `0.0.x` | Internal. `0.0.3` is the MVP candidate, not the released MVP. |
+| First released MVP | `0.1.0` | The first build put in front of other people. |
+| Post-MVP, pre-1.0 | `0.1.x` | **All non-breaking work lives here.** Features and fixes bump only the patch. |
+| Pre-1.0 breaking | `0.2.0`, `0.3.0`, … | A minor bump is reserved for a genuinely breaking change; then resume patch releases. |
+| Stable | `1.0.0` | Once out of the MVP/Beta stages; workbooks stay compatible within the major version. |
+| Post-1.0 breaking | `2.0.0`, `3.0.0`, … | Major bump for a breaking change; otherwise use `1.x.y`. |
 
-`1.0.0` is not scheduled. It is cut only after `0.9.x` meets the stability bar in `RELEASES.md`.
-Never tag a release above what the roadmap has reached, and never move a tag after it is pushed.
+`1.0.0` is not scheduled. It is cut only when the MVP/Beta line meets the stability bar in
+`RELEASES.md`. Never tag a release above what the roadmap has reached, and never move a tag after
+it is pushed.
 
 ## Release process
 

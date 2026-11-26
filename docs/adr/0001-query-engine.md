@@ -43,7 +43,7 @@ engine-owned store, no format lock-in, and no storage cap.
   functions) is available later without an engine swap; cancellation is a first-class
   `InterruptHandle`; spills to disk so there is no size cap.
 - **Negative.** The bundled C++ build is slow on first build and complicates cross-compilation
-  (the wasm build in 0.0.6 needs `duckdb-wasm`). A DuckDB connection is not `Sync`, so the engine
+  (the wasm build in 0.1.3 needs `duckdb-wasm`). A DuckDB connection is not `Sync`, so the engine
   is single-threaded with a query queue.
 - **Boundaries.** The engine interface is deliberately narrow (open, register, execute, interrupt)
   so another engine can be substituted without touching the planner.

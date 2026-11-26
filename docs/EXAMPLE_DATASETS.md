@@ -54,9 +54,9 @@ guide.
 | **Medium** | DS09–DS11 | An operations team, a sales organisation, a multi-table analyst | 2M–5M rows; one multi-table model |
 | **Extreme** | DS12–DS15 | A Fortune 100 consumer-research team, a hospital board, a logistics team, an airline | 8M–15M rows; 30–45 columns |
 
-**The 0.0.3 shape rule.** A worksheet reads one table. Examples are single-table unless listed as
+**The 0.1.0 shape rule.** A worksheet reads one table. Examples are single-table unless listed as
 multi-table; no example may require a join until relationships land in 0.2.0. Where a story really
-wants several tables (DS11), the 0.0.3 build ships a denormalised preview and the normalised
+wants several tables (DS11), the 0.1.0 build ships a denormalised preview and the normalised
 version is the 0.2.0 flagship.
 
 ## Generating, storing and showing progress
@@ -317,7 +317,7 @@ firmware update; temperature follows the seasons; a status warning precedes most
 firmware comparison (bar), a device table, a site parameter.
 
 **Status.** Ready **if the line and heatmap use aggregates** (hourly/day). A raw 5M-point chart is
-not an MVP shape: dense marks land in 0.0.4 (V13). The example must aggregate.
+not an MVP shape: dense marks land in 0.1.1 (V13). The example must aggregate.
 
 ### DS10 — Corporate sales
 
@@ -343,7 +343,7 @@ dive”: country bars, category mix, rep table, return reasons, a country cross-
 
 **Audience / story.** An analyst team with a proper star schema and sales targets. This is the
 example that proves relationships and joins, and the only one that cannot be played as specified
-in 0.0.3.
+in 0.1.0.
 
 **Scale and tables.**
 
@@ -362,7 +362,7 @@ the quarter after a price rise.
 **Reports.** Attainment vs target (bar/line), revenue by segment (bar), top customers and products
 (tables), margin by region (heatmap), a rep parameter, a customer cross-filter.
 
-**Status.** **Blocked on M05/M06 (relationships and joins, currently 0.2.0).** A 0.0.3
+**Status.** **Blocked on M05/M06 (relationships and joins, currently 0.2.0).** A 0.1.0
 **denormalised preview** can ship from one order-line table with customer/product attributes (like
 DS10) and all charts except attainment vs target; the real five-table model and targets report are
 the 0.2.0 flagship.
@@ -377,7 +377,7 @@ the 0.2.0 flagship.
 across surveys, reviews and social mentions, prepared for a board that asks why a flagship brand
 lost consideration in one market while a challenger gained.
 
-**Scale.** ~15,000,000 rows, 40 columns. The 0.0.3 shape is one **consumer-signal** table:
+**Scale.** ~15,000,000 rows, 40 columns. The 0.1.0 shape is one **consumer-signal** table:
 
 - signal id, signal_date, month, wave, source (survey/review/social), market, region, country;
 - respondent/consumer id, segment (New, Returning, Loyal, At risk), age band, income band, gender
@@ -484,8 +484,8 @@ scatter, route table, a carrier parameter, cross-filter on an airport.
 | Multi-table relationships and joins | DS11, normalised companions | **Missing (M05/M06, 0.2.0)** |
 | Maps | DS12–DS15 if a map is wanted | **Missing (V21/V22, 0.4.0); examples use region bars/heatmaps** |
 | Statistical tests, regression, forecasting | DS12–DS15 if claimed | **Not planned; examples stay descriptive** |
-| Window/cohort functions | DS12 survey weights/cohorts | **C05, 0.1.0; precompute cohort columns** |
-| Dense 1M+ raw marks | DS09 raw readings | **V13, 0.0.4; aggregate instead** |
+| Window/cohort functions | DS12 survey weights/cohorts | **C05, 0.1.4; precompute cohort columns** |
+| Dense 1M+ raw marks | DS09 raw readings | **V13, 0.1.1; aggregate instead** |
 | Text search / sentiment analysis | DS12, DS13 verbatims | **Not in MVP; sentiment is precomputed, text shown in tables** |
 | Broken-file recovery UX | DS02 | **Error is surfaced; GUI error surface/logging needs work** |
 | 10M playable workbooks | DS12–DS15 | **Use 1M deterministic samples for the `.scz`; full data separate** |
@@ -495,7 +495,7 @@ scatter, route table, a carrier parameter, cross-filter on an airport.
 ### The one hard blocker
 
 **DS11 as a real multi-table example needs M05/M06.** If the MVP must play the five-table model
-with targets, relationships/joins have to move from 0.2.0 into 0.0.3. That is a major addition:
+with targets, relationships/joins have to move from 0.2.0 into 0.1.0. That is a major addition:
 relationship resolution, join planning, cardinality, field lineage, the UI and tests. The
 alternative is to ship the denormalised preview now and the five-table flagship at 0.2.0. Every
 other example is playable in the current single-table MVP with the shapes above.
@@ -529,7 +529,7 @@ acceptance and distribution gaps matter for outside play.
 **Make it installable and reportable.**
 
 - A build testers can install without `cargo`: at least a macOS `.app`/DMG, and Windows/Linux if
-  the invite includes them. The 0.0.3 release plan currently says installers are not in this
+  the invite includes them. The 0.1.0 release plan currently says installers are not in this
   release; for an external alpha that has to change.
 - The folder prompt, persistent generated-data cache and live progress window described above:
   generated examples are stored on disk for fast reuse, and slow generation/reading/querying
@@ -544,5 +544,5 @@ acceptance and distribution gaps matter for outside play.
 **Decide the one scope question.** Denormalised DS11 for the playable alpha (recommended), or move
 M05/M06 into the MVP and delay the alpha.
 
-**Then ship 0.0.3.** Changelog, `FEATURES.md`, `release/0.0.3`, `cargo xtask ci`, tag on `main`,
+**Then ship 0.1.0.** Changelog, `FEATURES.md`, `release/0.1.0`, `cargo xtask ci`, tag on `main`,
 merge back to `dev`.

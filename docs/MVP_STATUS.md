@@ -1,4 +1,4 @@
-# MVP status map — 0.0.3 "Workbench"
+# MVP status map — 0.1.0 "Workbench"
 
 Target official MVP demo: **Friday, 4 December 2026**.
 Snapshot: 2026-11-25. All 52 MVP-scope features are implemented; the remaining work is
@@ -24,7 +24,7 @@ infrastructure or a new dependency.
 
 A feature is not enough on its own. The MVP ships when **all four** are true:
 
-1. **Feature scope** — everything in the 0.0.1, 0.0.2 and 0.0.3 scopes is present
+1. **Feature scope** — everything in the 0.0.1, 0.0.2 and 0.1.0 scopes is present
    (`RELEASES.md`). §2 covers this.
 2. **Acceptance criteria** — MVP-01 … MVP-20 pass, asserted by tests (`MVP.md` §5). §3 covers this.
 3. **Quality bars** — the §6 budgets are measured and enforced. §4 covers this.
@@ -35,7 +35,7 @@ At the snapshot, of the **52 MVP-scope features**: **52 done, 0 partial, 0 not s
 
 ---
 
-## 2. Feature map (scope = 0.0.1 + 0.0.2 + 0.0.3)
+## 2. Feature map (scope = 0.0.1 + 0.0.2 + 0.1.0)
 
 ### Data sources
 
@@ -236,7 +236,7 @@ Each phase is independently shippable and leaves `cargo xtask ci` green.
 - [ ] Run the §10 checklist on macOS, Windows and Linux.
 - [ ] The ten-minute demo script, by a non-author, on a clean machine.
 - [ ] Update `FEATURES.md` to `done` for every shipped ID; write the changelog.
-- [ ] Cut `release/0.0.3`, `cargo xtask ci` green, merge to `main`, tag, merge back to `dev`.
+- [ ] Cut `release/0.1.0`, `cargo xtask ci` green, merge to `main`, tag, merge back to `dev`.
 
 ---
 
@@ -249,7 +249,7 @@ Each phase is independently shippable and leaves `cargo xtask ci` green.
 - [ ] `FEATURES.md` statuses updated
 - [ ] `cargo xtask ci` green on the release branch
 - [ ] No ignored tests, warnings, or TODOs without IDs
-- [ ] Tag `0.0.3` on `main`, merged back to `dev`
+- [ ] Tag `0.1.0` on `main`, merged back to `dev`
 
 The remaining risk is release hardening, not feature scope. The two open checks are the
 2-hour intermittent soak and the on-screen vs export image comparison (MVP-18), plus the

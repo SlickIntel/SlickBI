@@ -5,18 +5,23 @@ IDs refer to [`FEATURES.md`](FEATURES.md).
 
 ## Versioning policy
 
-Semantic versioning, with the pre-1.0 phases made explicit:
+The versioning rules are deliberately stricter than ordinary semantic versioning after the first
+MVP release:
 
 | Phase | Pattern | Meaning |
 |---|---|---|
-| Alpha | `0.0.x` | Unstable. Anything may change, including the file format. Builds are for the author, then a small closed group. Not advertised. |
-| Beta | `0.x.y` | Public and sellable. Breaking changes bump `y`; new features bump `x`; fixes bump the patch. Data and workbooks are migrated, never discarded. |
-| Stable | `X.Y.Z` | Standard semantic versioning. The workbook format is frozen within a major version. |
+| Pre-MVP alpha | `0.0.x` | Internal builds. `0.0.3` is the MVP candidate; it is not the released MVP. |
+| First released MVP | `0.1.0` | The first build we put in front of other people. |
+| Post-MVP, pre-1.0 | `0.1.x` | **All non-breaking work lives here.** Features and fixes bump only the patch: `0.1.1`, `0.1.2`, … |
+| Pre-1.0 breaking change | `0.2.0`, `0.3.0`, … | A minor bump is reserved for a genuinely breaking change. After it, resume patch releases. |
+| Stable | `1.0.0` | Once we are out of the MVP/Beta stages. |
+| Post-1.0 breaking change | `2.0.0`, `3.0.0`, … | A major bump for a breaking change; otherwise use `1.x.y`. |
 
-**`1.0.0` is not scheduled and is not tagged by this plan.** It is earned: the line is cut only
-after `0.9.x` has run in public for the stability window below with no open severity-one defects,
-every performance budget met, and every migration path from `0.0.1` onward exercised. Until then
-the highest version this roadmap produces is `0.9.x`.
+**`1.0.0` is not scheduled and is not tagged by this plan.** It is earned when the MVP/Beta line
+meets the stability bar below with no open severity-one defects, every performance budget met,
+and every migration path from `0.0.1` onward exercised. Until then the highest version this
+roadmap produces is in the `0.1.x` line unless a genuinely breaking change requires `0.2.0` or
+later.
 
 Release branches are cut from `dev` as `release/<version>`, smoke-tested on all three platforms,
 merged to `main` and tagged there. Tags are never moved.
@@ -25,17 +30,18 @@ merged to `main` and tagged there. Tags are never moved.
 |---|---|---|---|
 | 0.0.1 | alpha | Spine | The headless core works end to end |
 | 0.0.2 | alpha | First Light | A real chart, saved and reopened |
-| 0.0.3 | alpha | Workbench | **MVP.** Analysis and reports are genuinely useful |
-| 0.0.4 | alpha | Money | First paid build, first revenue |
-| 0.0.5 | alpha | Bridge | External agents can drive SlickBI |
-| 0.0.6 | alpha | Everywhere | The same core runs in a browser, on local files |
-| 0.1.0 | beta | Launch | Public, paid, signed, credible |
+| 0.0.3 | alpha | Workbench candidate | Internal MVP candidate; not released |
+| 0.1.0 | alpha | Workbench | **First released MVP.** Analysis and reports are genuinely useful |
+| 0.1.1 | alpha | Money | First paid build, first revenue |
+| 0.1.2 | alpha | Bridge | External agents can drive SlickBI |
+| 0.1.3 | alpha | Everywhere | The same core runs in a browser, on local files |
+| 0.1.4 | beta | Launch | Public, paid, signed, credible |
 | 0.2.0 | beta | Depth | Real analyst workloads |
 | 0.3.0 | beta | Cloud | Sync, publishing and live hosted data |
 | 0.4.0 | beta | Scale | Broader sources, maps, office formats |
 | 0.5.0 | beta | Extend | Plugins, multiple windows, custom domains |
 | 0.9.0 | beta | Stabilisation | No new features; prove it holds |
-| 1.0.0 | stable | — | Not scheduled. Cut only when 0.9.x meets the stability bar |
+| 1.0.0 | stable | — | Out of MVP/Beta; not scheduled until the stability bar is met |
 
 ---
 
@@ -80,11 +86,12 @@ merged to `main` and tagged there. Tags are never moved.
 
 ---
 
-## 0.0.3 — Workbench (alpha, MVP)
+## 0.1.0 — Workbench (alpha, MVP)
 
 **Target external demo:** Friday, 4 December 2026. This is the date the official MVP must be
-ready to show to people outside the author. It does not move the version or the tag unless every
-exit criterion below passes.
+ready to show to people outside the author. `0.0.3` is the internal candidate tag; **0.1.0 is
+the first released MVP**. The date does not move the version or the tag unless every exit
+criterion below passes.
 
 **Purpose:** the product exists. Someone who is not the author can use it.
 
@@ -103,7 +110,7 @@ R01–R06, X01, U07, U08, U18, O01, O02, O04.
 
 ---
 
-## 0.0.4 — Money (alpha)
+## 0.1.1 — Money (alpha)
 
 **Purpose:** first revenue, and a build a stranger can install.
 
@@ -125,7 +132,7 @@ R01–R06, X01, U07, U08, U18, O01, O02, O04.
 
 ---
 
-## 0.0.5 — Bridge (alpha)
+## 0.1.2 — Bridge (alpha)
 
 **Purpose:** other people's agents and scripts can drive SlickBI, a distribution channel that
 costs nothing.
@@ -144,7 +151,7 @@ costs nothing.
 
 ---
 
-## 0.0.6 — Everywhere (alpha)
+## 0.1.3 — Everywhere (alpha)
 
 **Purpose:** a version for people who cannot install software.
 
@@ -162,7 +169,7 @@ costs nothing.
 
 ---
 
-## 0.1.0 — Launch (beta)
+## 0.1.4 — Launch (beta)
 
 **Purpose:** public, paid, signed, credible.
 
@@ -170,7 +177,7 @@ costs nothing.
 
 **Exit criteria**
 
-- Signed and notarised installers on all three platforms; auto-update verified from 0.0.6.
+- Signed and notarised installers on all three platforms; auto-update verified from 0.1.3.
 - Undo and redo work across worksheets and reports, including structural changes.
 - Window and level-of-detail calculations match their documented semantics on the golden set.
 - Self-contained HTML export opens offline with no network and works.
