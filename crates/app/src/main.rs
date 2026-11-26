@@ -1394,7 +1394,14 @@ impl SlickBiApp {
             });
 
         egui::CentralPanel::default().show(ui, |ui| {
-            self.report_canvas(ui);
+            // A report is a fixed-size canvas and can be much taller than the window. Keep the
+            // canvas at its natural height inside a vertical scroll area instead of letting the
+            // bottom elements fall outside the viewport with no way to reach them.
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    self.report_canvas(ui);
+                });
         });
     }
 
