@@ -27,24 +27,25 @@ issues reference those IDs so the reason for a change is never a matter of memor
 ## Work tracking
 
 The SlickBI GitHub Project is the execution kanban for bugs, issues, future features and the
-roadmap. It is not a second specification: `PRODUCT.md`, `FEATURES.md`, `RELEASES.md` and
-`MVP.md` remain authoritative for scope and acceptance. The project holds live status, owners,
-target dates and links.
+roadmap: <https://github.com/users/darkfoam/projects/4> (**SlickBI Development Roadmap**). It is
+not a second specification: `PRODUCT.md`, `FEATURES.md`, `RELEASES.md` and `MVP.md` remain
+authoritative for scope and acceptance. The project holds live status, owners, target dates and
+links.
 
-- Find the project with `gh project list --owner darkfoam`; do not create a duplicate. The CLI
-  needs the `project` scope once: `gh auth refresh --hostname github.com -s project`.
-- Before starting any item, search the project and the repository issues, then move the item to
-  **In Progress** and assign it. If it does not exist, create it and give it its feature ID.
-- Every new bug, issue, pending request or future feature gets a project item. Record the
-  evidence, the exact expected result and the acceptance criteria in the item or its linked
-  issue; a one-line title is not a specification.
-- Use the project's existing **Status** field. If a **Future** option is missing, add it instead
-  of leaving post-MVP work in the current backlog. Future work must stay out of the MVP column.
+- Use the existing **Status** field: `Backlog`, `Ready`, `In progress`, `In review`, `Done`.
+  Use the **Work type** field to separate `Roadmap`, `Feature`, `Future feature`, `Bug` and
+  `Issue`. Post-MVP work is `Work type = Future feature` and normally `Status = Backlog`; it
+  must not sit in the MVP roadmap column.
+- Use **Priority** (`P0`–`P2`), **Size** (`XS`–`XL`), **Start date** and **Target date** where
+  they are known. The official MVP demo target is **Friday, 4 December 2026**.
+- Before starting an item, move it to **In progress** and assign it. If the item is missing,
+  create an issue (or a project draft) with its feature ID, evidence, expected result and
+  acceptance criteria; a one-line title is not a specification.
 - On completion, comment with the commit, the exact verification command and the result, then
   move the item to **Done**. Close the linked issue only when its acceptance criteria pass.
-- The roadmap target for the official MVP demo is **Friday, 4 December 2026**. The MVP item and
-  its release blockers live in the project; `RELEASES.md` and `MVP.md` define when it is honest
-  to call the MVP ready.
+- The project needs the `project` scope once:
+  `gh auth refresh --hostname github.com -s project`. Discover it with
+  `gh project list --owner darkfoam`; do not create a duplicate.
 
 ## Branch model
 
