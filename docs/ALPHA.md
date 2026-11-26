@@ -36,6 +36,8 @@ file. Recent workbooks are remembered.
 
 - CSV, TSV, Parquet, JSON, Excel, OpenDocument, Numbers, SQLite, PostgreSQL and MySQL sources.
   Spreadsheets offer a sheet picker; CSV/TSV currency text and slash dates are parsed.
+- Light, Dark and System appearance, defaulting to the operating-system setting; charts and
+  reports follow it. A report can still choose Auto, Light, Slate or Warm.
 - Bar, line, area, point, pie, donut, heatmap, KPI, table; continuous date axes.
 - Calculations, aggregations, parameters, filters, sorts, limits and report cross-filtering.
 - Reports with titles, text, themes and per-element overrides; CSV/Parquet/PNG export.
@@ -80,6 +82,7 @@ that reproduces the problem is much more useful. The app makes no network reques
 | Recent workbooks | `~/Library/Application Support/SlickBI/recent.json` |
 | Log | `~/Library/Application Support/SlickBI/slickbi.log` |
 | Generated example cache | `~/Library/Application Support/SlickBI/examples/` |
+| UI settings | `~/Library/Application Support/SlickBI/settings.json` |
 | Packaged app | `dist/SlickBI.app` |
 | Windows/Linux config | `%APPDATA%\SlickBI` / `$XDG_CONFIG_HOME/slickbi` |
 

@@ -10,6 +10,7 @@
 
 use std::path::{Path, PathBuf};
 
+use serde::{Deserialize, Serialize};
 use slickbi_engine::{Cell, Engine, SourceFormat, StorageType};
 use slickbi_model::Model;
 use slickbi_planner::{PlanOptions, plan};
@@ -165,6 +166,58 @@ impl RecentFiles {
 /// The file where the recent-workbook list is stored for this platform.
 pub fn recent_files_path() -> Option<PathBuf> {
     config_dir().map(|dir| dir.join("recent.json"))
+}
+
+/// How the interface chooses between light and dark.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Appearance {
+    /// Follow the operating system.
+    #[default]
+    System,
+    /// Always use the light interface.
+    Light,
+    /// Always use the dark interface.
+    Dark,
+}
+
+/// The user-visible application settings that persist between launches.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UiSettings {
+    /// The appearance preference.
+    pub appearance: Appearance,
+}
+
+/// The file where UI settings are stored for this platform.
+pub fn settings_path() -> Option<PathBuf> {
+    config_dir().map(|dir| dir.join("settings.json"))
+}
+
+/// Reads the UI settings, falling back to defaults when the file is missing or malformed.
+pub fn load_ui_settings() -> UiSettings {
+    let Some(path) = settings_path() else {
+        return UiSettings::default();
+    };
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+/// Writes the UI settings, ignoring a failed write.
+pub fn save_ui_settings(settings: &UiSettings) {
+    let Some(path) = settings_path() else {
+        return;
+    };
+    if let Some(parent) = path.parent()
+        && std::fs::create_dir_all(parent).is_err()
+    {
+        return;
+    }
+    if let Ok(text) = serde_json::to_string_pretty(settings) {
+        std::fs::write(path, text).ok();
+    }
 }
 
 /// The example-cache format version. Bump when generated content changes.
@@ -4121,6 +4174,17 @@ mod tests {
         session.set_field_type(&amount, DataType::Text);
         assert_eq!(session.field_type(&amount), Some(DataType::Text));
         std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn appearance_defaults_to_following_the_system() {
+        assert_eq!(Appearance::default(), Appearance::System);
+        let settings = UiSettings::default();
+        assert_eq!(settings.appearance, Appearance::System);
+        let json = serde_json::to_string(&settings).expect("settings serialize");
+        assert!(json.contains("system"));
+        let back: UiSettings = serde_json::from_str(&json).expect("settings deserialize");
+        assert_eq!(back.appearance, Appearance::System);
     }
 
     #[test]

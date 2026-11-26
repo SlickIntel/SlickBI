@@ -6,7 +6,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use eframe::egui;
-use slickbi_app::{FieldInfo, RecentFiles, Session, Shelf};
+use slickbi_app::{
+    Appearance, FieldInfo, RecentFiles, Session, Shelf, UiSettings, load_ui_settings,
+    save_ui_settings,
+};
 use slickbi_connectors::DatabaseKind;
 use slickbi_scene::{Bar, LEGEND_HEIGHT, Scene, SeriesKind, TITLE_SPACE};
 use slickbi_spec::{Agg, Channel, DataType, FieldId, FilterOp, Mark, ParamId, Role, Scalar};
@@ -100,6 +103,8 @@ struct SlickBiApp {
     notice: Option<String>,
     known_issues_open: bool,
     examples_open: bool,
+    settings_open: bool,
+    appearance: Appearance,
     recent: RecentFiles,
     current_workbook: Option<PathBuf>,
 
@@ -156,7 +161,11 @@ struct SlickBiApp {
 impl SlickBiApp {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         install_fonts(&cc.egui_ctx);
-        install_style(&cc.egui_ctx, false);
+        let settings = load_ui_settings();
+        let appearance = settings.appearance;
+        let dark = resolve_dark(&cc.egui_ctx, appearance);
+        cc.egui_ctx.set_theme(theme_preference(appearance));
+        install_style(&cc.egui_ctx, dark);
 
         SlickBiApp {
             session: Session::new(),
@@ -168,6 +177,8 @@ impl SlickBiApp {
             notice: None,
             known_issues_open: false,
             examples_open: false,
+            settings_open: false,
+            appearance,
             recent: RecentFiles::load(),
             current_workbook: None,
             calc_open: false,
@@ -196,7 +207,7 @@ impl SlickBiApp {
             connect_tables: Vec::new(),
             connect_error: None,
             connect_live: true,
-            dark: false,
+            dark,
             description_field: None,
             description_text: String::new(),
             rename_field: None,
@@ -459,14 +470,104 @@ impl SlickBiApp {
                     .small(),
                 );
                 ui.add_space(8.0);
-                if ui
-                    .small_button("Known issues & diagnostics")
-                    .clicked()
-                {
-                    self.known_issues_open = true;
-                }
+                ui.horizontal(|ui| {
+                    if ui.small_button("Settings").clicked() {
+                        self.settings_open = true;
+                    }
+                    if ui
+                        .small_button("Known issues & diagnostics")
+                        .clicked()
+                    {
+                        self.known_issues_open = true;
+                    }
+                });
             });
         });
+    }
+
+    /// Follow the operating-system theme while the preference is System.
+    fn sync_appearance(&mut self, ctx: &egui::Context) {
+        if self.appearance != Appearance::System {
+            return;
+        }
+        let dark = resolve_dark(ctx, Appearance::System);
+        if dark != self.dark {
+            self.dark = dark;
+            install_style(ctx, dark);
+            ctx.request_repaint();
+        }
+    }
+
+    /// Applies and persists a new appearance preference.
+    fn apply_appearance(&mut self, ctx: &egui::Context) {
+        self.dark = resolve_dark(ctx, self.appearance);
+        ctx.set_theme(theme_preference(self.appearance));
+        install_style(ctx, self.dark);
+        save_ui_settings(&UiSettings {
+            appearance: self.appearance,
+        });
+        ctx.request_repaint();
+    }
+
+    /// The Settings window: appearance is the first setting.
+    fn settings_window(&mut self, ctx: &egui::Context) {
+        if !self.settings_open {
+            return;
+        }
+        let mut open = self.settings_open;
+        let mut changed = false;
+        egui::Window::new("Settings")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .default_width(420.0)
+            .show(ctx, |ui| {
+                ui.label(egui::RichText::new("APPEARANCE").small().strong().weak());
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    changed |= ui
+                        .selectable_value(&mut self.appearance, Appearance::Light, "Light")
+                        .clicked();
+                    changed |= ui
+                        .selectable_value(&mut self.appearance, Appearance::Dark, "Dark")
+                        .clicked();
+                    changed |= ui
+                        .selectable_value(&mut self.appearance, Appearance::System, "System")
+                        .clicked();
+                });
+                ui.add_space(6.0);
+                ui.label(
+                    egui::RichText::new(match self.appearance {
+                        Appearance::System => {
+                            "System follows the operating-system appearance and updates when it changes."
+                        }
+                        Appearance::Light => "Always use the light interface and light charts.",
+                        Appearance::Dark => "Always use the dark interface and dark charts.",
+                    })
+                    .small()
+                    .weak(),
+                );
+                ui.add_space(8.0);
+                ui.separator();
+                ui.label(
+                    egui::RichText::new(format!(
+                        "Effective now: {}",
+                        if self.dark { "Dark" } else { "Light" }
+                    ))
+                    .small(),
+                );
+                if let Some(path) = slickbi_app::settings_path() {
+                    ui.label(
+                        egui::RichText::new(format!("Saved to {}", path.display()))
+                            .small()
+                            .weak(),
+                    );
+                }
+            });
+        self.settings_open = open;
+        if changed {
+            self.apply_appearance(ctx);
+        }
     }
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
@@ -599,12 +700,11 @@ impl SlickBiApp {
                     }
                 });
                 if ui
-                    .button(if self.dark { "☀ Light" } else { "☾ Dark" })
-                    .on_hover_text("Toggle the light and dark interface")
+                    .button("⚙ Settings")
+                    .on_hover_text("Appearance and application settings")
                     .clicked()
                 {
-                    self.dark = !self.dark;
-                    install_style(ui.ctx(), self.dark);
+                    self.settings_open = true;
                 }
                 if ui
                     .selectable_label(self.mode == Mode::Reports, "Reports")
@@ -1145,6 +1245,8 @@ impl SlickBiApp {
     }
 
     fn chart_panel(&mut self, ui: &mut egui::Ui) {
+        let dark = self.dark;
+        let theme = chart_theme(dark);
         egui::Frame::NONE
             .inner_margin(egui::Margin::same(12))
             .show(ui, |ui| {
@@ -1160,15 +1262,12 @@ impl SlickBiApp {
                 }
 
                 egui::Frame::NONE
-                    .fill(egui::Color32::WHITE)
+                    .fill(theme.background)
                     .corner_radius(10.0)
-                    .stroke(egui::Stroke::new(
-                        1.0,
-                        egui::Color32::from_rgb(0xE2, 0xE6, 0xEB),
-                    ))
+                    .stroke(egui::Stroke::new(1.0, theme.separator))
                     .inner_margin(egui::Margin::same(10))
                     .show(ui, |ui| match self.session.scene() {
-                        Some(scene) => draw_scene(ui, scene),
+                        Some(scene) => draw_scene(ui, scene, dark),
                         None => {
                             ui.allocate_ui_with_layout(
                                 egui::vec2(ui.available_width(), 360.0),
@@ -1350,12 +1449,13 @@ impl SlickBiApp {
             .and_then(|r| r.theme.clone());
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("Theme").small().weak());
-            let label = theme.as_deref().unwrap_or("Light");
+            let label = theme.as_deref().unwrap_or("Auto");
             egui::ComboBox::from_id_salt("theme-combo")
                 .selected_text(label)
                 .show_ui(ui, |ui| {
                     for (value, name) in [
-                        (None, "Light"),
+                        (None, "Auto"),
+                        (Some("light".to_owned()), "Light"),
                         (Some("slate".to_owned()), "Slate"),
                         (Some("warm".to_owned()), "Warm"),
                     ] {
@@ -1665,8 +1765,9 @@ impl SlickBiApp {
         let (canvas_rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
         let painter = ui.painter_at(canvas_rect);
 
-        let (background, ink) = theme_colors(report.theme.as_deref());
+        let (background, ink, report_dark) = theme_colors(report.theme.as_deref(), self.dark);
         painter.rect_filled(canvas_rect, 8.0, background);
+        let report_chart_theme = chart_theme(report_dark);
 
         let mut remove = None;
         let mut jump = None;
@@ -1733,14 +1834,18 @@ impl SlickBiApp {
                         painter.rect_filled(
                             chart_rect,
                             6.0,
-                            egui::Color32::from_rgba_unmultiplied(0, 0, 0, 12),
+                            if report_dark {
+                                egui::Color32::from_rgba_unmultiplied(255, 255, 255, 18)
+                            } else {
+                                egui::Color32::from_rgba_unmultiplied(0, 0, 0, 12)
+                            },
                         );
                         painter.text(
                             chart_rect.center(),
                             egui::Align2::CENTER_CENTER,
                             text,
                             egui::FontId::proportional(13.0),
-                            egui::Color32::from_gray(140),
+                            report_chart_theme.placeholder,
                         );
                     };
                     match self
@@ -1748,7 +1853,7 @@ impl SlickBiApp {
                         .scene_for_element(report_index, index, scaled, options)
                     {
                         Ok(Some(scene)) => {
-                            draw_scene_in(ui, &scene, chart_rect);
+                            draw_scene_in(ui, &scene, chart_rect, report_dark);
                             if response.clicked()
                                 && let Some(pointer) = response.interact_pointer_pos()
                             {
@@ -1786,7 +1891,11 @@ impl SlickBiApp {
                             4.0,
                             egui::Stroke::new(
                                 1.0,
-                                egui::Color32::from_rgba_unmultiplied(0, 0, 0, 40),
+                                if report_dark {
+                                    egui::Color32::from_rgba_unmultiplied(255, 255, 255, 45)
+                                } else {
+                                    egui::Color32::from_rgba_unmultiplied(0, 0, 0, 40)
+                                },
                             ),
                             egui::StrokeKind::Inside,
                         );
@@ -2793,6 +2902,7 @@ impl SlickBiApp {
 
 impl eframe::App for SlickBiApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.sync_appearance(ui.ctx());
         let dropped: Vec<PathBuf> = ui
             .input(|i| i.raw.dropped_files.clone())
             .into_iter()
@@ -2806,6 +2916,7 @@ impl eframe::App for SlickBiApp {
             self.start_screen(ui);
             self.sheet_window(ui.ctx());
             self.examples_window(ui.ctx());
+            self.settings_window(ui.ctx());
             self.known_issues_window(ui.ctx());
             return;
         }
@@ -2850,6 +2961,7 @@ impl eframe::App for SlickBiApp {
         self.folder_window(ui.ctx());
         self.parameters_window(ui.ctx());
         self.examples_window(ui.ctx());
+        self.settings_window(ui.ctx());
         self.known_issues_window(ui.ctx());
         self.description_window(ui.ctx());
     }
@@ -2867,6 +2979,22 @@ fn install_fonts(ctx: &egui::Context) {
         family.insert(0, "inter".to_owned());
     }
     ctx.set_fonts(fonts);
+}
+
+fn theme_preference(appearance: Appearance) -> egui::ThemePreference {
+    match appearance {
+        Appearance::System => egui::ThemePreference::System,
+        Appearance::Light => egui::ThemePreference::Light,
+        Appearance::Dark => egui::ThemePreference::Dark,
+    }
+}
+
+fn resolve_dark(ctx: &egui::Context, appearance: Appearance) -> bool {
+    match appearance {
+        Appearance::System => matches!(ctx.system_theme(), Some(egui::Theme::Dark)),
+        Appearance::Light => false,
+        Appearance::Dark => true,
+    }
 }
 
 fn install_style(ctx: &egui::Context, dark: bool) {
@@ -2953,19 +3081,32 @@ fn agg_combo(ui: &mut egui::Ui, salt: &'static str, current: Agg, mut set: impl 
         });
 }
 
-fn theme_colors(theme: Option<&str>) -> (egui::Color32, egui::Color32) {
+fn theme_colors(theme: Option<&str>, app_dark: bool) -> (egui::Color32, egui::Color32, bool) {
     match theme {
         Some("slate") => (
-            egui::Color32::from_rgb(0x1B, 0x1F, 0x24),
-            egui::Color32::from_rgb(0xEC, 0xEF, 0xF2),
+            egui::Color32::from_rgb(0x15, 0x1A, 0x21),
+            egui::Color32::from_rgb(0xE6, 0xEB, 0xF2),
+            true,
         ),
         Some("warm") => (
             egui::Color32::from_rgb(0xFB, 0xF7, 0xF0),
             egui::Color32::from_rgb(0x2B, 0x26, 0x22),
+            false,
+        ),
+        Some("light") => (
+            egui::Color32::WHITE,
+            egui::Color32::from_rgb(0x24, 0x2C, 0x36),
+            false,
+        ),
+        _ if app_dark => (
+            egui::Color32::from_rgb(0x15, 0x1A, 0x21),
+            egui::Color32::from_rgb(0xE6, 0xEB, 0xF2),
+            true,
         ),
         _ => (
             egui::Color32::WHITE,
             egui::Color32::from_rgb(0x24, 0x2C, 0x36),
+            false,
         ),
     }
 }
@@ -3187,10 +3328,45 @@ fn expression_has_division(expression: &str) -> bool {
     false
 }
 
-fn draw_scene(ui: &mut egui::Ui, scene: &Scene) {
+#[derive(Clone, Copy)]
+struct ChartTheme {
+    background: egui::Color32,
+    grid: egui::Color32,
+    axis: egui::Color32,
+    ink: egui::Color32,
+    muted: egui::Color32,
+    separator: egui::Color32,
+    placeholder: egui::Color32,
+}
+
+fn chart_theme(dark: bool) -> ChartTheme {
+    if dark {
+        ChartTheme {
+            background: egui::Color32::from_rgb(0x15, 0x1A, 0x21),
+            grid: egui::Color32::from_rgb(0x25, 0x2D, 0x38),
+            axis: egui::Color32::from_rgb(0x3A, 0x45, 0x53),
+            ink: egui::Color32::from_rgb(0xE6, 0xEB, 0xF2),
+            muted: egui::Color32::from_rgb(0xB5, 0xC0, 0xCD),
+            separator: egui::Color32::from_rgb(0x2B, 0x34, 0x40),
+            placeholder: egui::Color32::from_rgb(0x8B, 0x98, 0xA8),
+        }
+    } else {
+        ChartTheme {
+            background: egui::Color32::WHITE,
+            grid: egui::Color32::from_rgb(0xED, 0xF0, 0xF4),
+            axis: egui::Color32::from_rgb(0xB8, 0xC0, 0xC9),
+            ink: egui::Color32::from_rgb(0x24, 0x2C, 0x36),
+            muted: egui::Color32::from_rgb(0x3D, 0x47, 0x54),
+            separator: egui::Color32::from_rgb(0xE2, 0xE6, 0xEB),
+            placeholder: egui::Color32::from_gray(140),
+        }
+    }
+}
+
+fn draw_scene(ui: &mut egui::Ui, scene: &Scene, dark: bool) {
     let size = egui::vec2(scene.width, scene.height);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
-    draw_scene_in(ui, scene, rect);
+    draw_scene_in(ui, scene, rect, dark);
 
     if let Some(pointer) = response.hover_pos() {
         let local = pointer - rect.min;
@@ -3204,9 +3380,10 @@ fn draw_scene(ui: &mut egui::Ui, scene: &Scene) {
     }
 }
 
-fn draw_scene_in(ui: &mut egui::Ui, scene: &Scene, rect: egui::Rect) {
+fn draw_scene_in(ui: &mut egui::Ui, scene: &Scene, rect: egui::Rect, dark: bool) {
+    let theme = chart_theme(dark);
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 0.0, egui::Color32::WHITE);
+    painter.rect_filled(rect, 0.0, theme.background);
 
     let plot = egui::Rect::from_min_size(
         rect.min + egui::vec2(scene.plot.x, scene.plot.y),
@@ -3214,24 +3391,23 @@ fn draw_scene_in(ui: &mut egui::Ui, scene: &Scene, rect: egui::Rect) {
     );
     let has_axes = !scene.x_axis.ticks.is_empty() || !scene.y_axis.ticks.is_empty();
     if has_axes {
-        let axis = egui::Color32::from_rgb(0xB8, 0xC0, 0xC9);
         for tick in &scene.y_axis.ticks {
             let y = rect.min.y + tick.position;
             painter.line_segment(
                 [egui::pos2(plot.min.x, y), egui::pos2(plot.max.x, y)],
-                egui::Stroke::new(1.0, egui::Color32::from_rgb(0xED, 0xF0, 0xF4)),
+                egui::Stroke::new(1.0, theme.grid),
             );
         }
         painter.rect_stroke(
             plot,
             0.0,
-            egui::Stroke::new(1.0, axis),
+            egui::Stroke::new(1.0, theme.axis),
             egui::StrokeKind::Inside,
         );
     }
 
     for series in &scene.series {
-        let color = to_color(series.color);
+        let color = scene_color(series.color, dark);
         match &series.kind {
             SeriesKind::Bars(bars) => {
                 for bar in bars {
@@ -3246,7 +3422,7 @@ fn draw_scene_in(ui: &mut egui::Ui, scene: &Scene, rect: egui::Rect) {
                             egui::vec2(cell.width.max(0.0), cell.height.max(0.0)),
                         ),
                         0.0,
-                        to_color(cell.color),
+                        scene_color(cell.color, dark),
                     );
                 }
             }
@@ -3268,15 +3444,13 @@ fn draw_scene_in(ui: &mut egui::Ui, scene: &Scene, rect: egui::Rect) {
                     egui::Align2::CENTER_CENTER,
                     text,
                     egui::FontId::proportional(30.0),
-                    egui::Color32::from_rgb(0x24, 0x2C, 0x36),
+                    theme.ink,
                 );
             }
         }
     }
 
     if let Some(table) = &scene.table {
-        let header_ink = egui::Color32::from_rgb(0x24, 0x2C, 0x36);
-        let body_ink = egui::Color32::from_rgb(0x3D, 0x47, 0x54);
         let top = rect.min.y + table.y;
         for (index, header) in table.headers.iter().enumerate() {
             let x = rect.min.x + table.x + table.column_width * index as f32 + 4.0;
@@ -3285,7 +3459,7 @@ fn draw_scene_in(ui: &mut egui::Ui, scene: &Scene, rect: egui::Rect) {
                 egui::Align2::LEFT_TOP,
                 header,
                 egui::FontId::proportional(11.0),
-                header_ink,
+                theme.ink,
             );
         }
         let separator = top + table.header_height;
@@ -3294,7 +3468,7 @@ fn draw_scene_in(ui: &mut egui::Ui, scene: &Scene, rect: egui::Rect) {
                 egui::pos2(rect.min.x + table.x, separator),
                 egui::pos2(rect.min.x + table.x + table.width, separator),
             ],
-            egui::Stroke::new(1.0, egui::Color32::from_rgb(0xDD, 0xE1, 0xE6)),
+            egui::Stroke::new(1.0, theme.separator),
         );
         let mut row_top = separator + (table.row_height - 10.0) / 2.0;
         for row in &table.rows {
@@ -3305,7 +3479,7 @@ fn draw_scene_in(ui: &mut egui::Ui, scene: &Scene, rect: egui::Rect) {
                     egui::Align2::LEFT_TOP,
                     cell,
                     egui::FontId::proportional(10.0),
-                    body_ink,
+                    theme.muted,
                 );
             }
             row_top += table.row_height;
@@ -3318,18 +3492,17 @@ fn draw_scene_in(ui: &mut egui::Ui, scene: &Scene, rect: egui::Rect) {
             egui::Align2::CENTER_BOTTOM,
             &label.text,
             egui::FontId::proportional(10.0),
-            egui::Color32::from_rgb(0x24, 0x2C, 0x36),
+            theme.ink,
         );
     }
 
     let font = egui::FontId::proportional(11.0);
-    let label_colour = egui::Color32::from_rgb(0x3D, 0x47, 0x54);
-    // Legend across the top, when the chart splits by colour.
+    let label_colour = theme.muted;
     if !scene.legend.is_empty() {
         let mut x = rect.min.x + scene.plot.x;
         let center_y = rect.min.y + scene.plot.y - LEGEND_HEIGHT / 2.0;
         for entry in &scene.legend {
-            let color = to_color(entry.color);
+            let color = scene_color(entry.color, dark);
             let swatch =
                 egui::Rect::from_center_size(egui::pos2(x + 5.0, center_y), egui::vec2(10.0, 10.0));
             painter.rect_filled(swatch, 2.0, color);
@@ -3379,7 +3552,7 @@ fn draw_scene_in(ui: &mut egui::Ui, scene: &Scene, rect: egui::Rect) {
                 egui::Align2::RIGHT_CENTER,
                 &tick.text,
                 font.clone(),
-                egui::Color32::from_rgb(0x3D, 0x47, 0x54),
+                label_colour,
             );
         }
         for tick in &scene.x_axis.ticks {
@@ -3388,10 +3561,25 @@ fn draw_scene_in(ui: &mut egui::Ui, scene: &Scene, rect: egui::Rect) {
                 egui::Align2::CENTER_TOP,
                 &tick.text,
                 font.clone(),
-                egui::Color32::from_rgb(0x3D, 0x47, 0x54),
+                label_colour,
             );
         }
     }
+}
+
+/// Lifts categorical and heatmap colours slightly on a dark panel so they keep contrast.
+fn scene_color(color: [f32; 4], dark: bool) -> egui::Color32 {
+    let color = to_color(color);
+    if !dark {
+        return color;
+    }
+    let lift = |channel: u8| channel.saturating_add((255 - channel) / 4);
+    egui::Color32::from_rgba_unmultiplied(
+        lift(color.r()),
+        lift(color.g()),
+        lift(color.b()),
+        color.a(),
+    )
 }
 
 fn paint_bar(painter: &egui::Painter, origin: egui::Pos2, bar: &Bar, color: egui::Color32) {
@@ -3503,7 +3691,10 @@ fn to_color(color: [f32; 4]) -> egui::Color32 {
 
 #[cfg(test)]
 mod tests {
-    use super::expression_has_division;
+    use super::{
+        Appearance, chart_theme, expression_has_division, resolve_dark, scene_color, theme_colors,
+    };
+    use eframe::egui;
 
     #[test]
     fn division_is_detected_outside_text_and_field_names() {
@@ -3519,5 +3710,43 @@ mod tests {
             expression_has_division("[a]]b] / 2"),
             "escaped brackets survive"
         );
+    }
+
+    #[test]
+    fn appearance_resolves_light_dark_and_system() {
+        let ctx = egui::Context::default();
+        assert!(!resolve_dark(&ctx, Appearance::Light));
+        assert!(resolve_dark(&ctx, Appearance::Dark));
+        // A headless context has no OS signal, so System falls back to light.
+        assert!(!resolve_dark(&ctx, Appearance::System));
+    }
+
+    #[test]
+    fn dark_reports_and_charts_use_dark_surfaces() {
+        let light = chart_theme(false);
+        let dark = chart_theme(true);
+        assert_ne!(light.background, dark.background);
+        assert_ne!(light.ink, dark.ink);
+
+        let (background, ink, is_dark) = theme_colors(None, true);
+        assert!(is_dark);
+        assert_eq!(background, dark.background);
+        assert_eq!(ink, dark.ink);
+
+        let (background, _, is_dark) = theme_colors(Some("light"), true);
+        assert!(!is_dark);
+        assert_eq!(background, egui::Color32::WHITE);
+
+        let (_, _, is_dark) = theme_colors(Some("slate"), false);
+        assert!(is_dark, "an explicit slate report stays dark");
+    }
+
+    #[test]
+    fn dark_mode_lifts_series_colours_for_contrast() {
+        let light = scene_color([0.0, 0.447, 0.698, 1.0], false);
+        let dark = scene_color([0.0, 0.447, 0.698, 1.0], true);
+        assert!(dark.r() >= light.r());
+        assert!(dark.g() >= light.g());
+        assert!(dark.b() >= light.b());
     }
 }
