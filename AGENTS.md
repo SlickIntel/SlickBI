@@ -42,15 +42,18 @@ not a second specification: `PRODUCT.md`, `FEATURES.md`, `RELEASES.md` and `MVP.
 authoritative for scope and acceptance. The project holds live status, owners, target dates and
 links.
 
-- Use the existing **Status** field: `Backlog`, `Ready`, `In progress`, `In review`, `Done`.
-  Use the **Work type** field to separate `Roadmap`, `Feature`, `Future feature`, `Bug` and
-  `Issue`. Post-MVP work is `Work type = Future feature` and normally `Status = Backlog`; it
+- Use the existing **Status** field: `Inbox`, `Backlog`, `Ready`, `In progress`, `In review`,
+  `Done`. Use the **Work type** field to separate `Roadmap`, `Feature`, `Future feature`, `Bug`
+  and `Issue`. Post-MVP work is `Work type = Future feature` and normally `Status = Backlog`; it
   must not sit in the MVP roadmap column.
+- **Capture raw thoughts in Inbox.** A title and a sentence are enough there; no priority, size,
+  target date or acceptance criteria are required yet. Triage Inbox items into Backlog or close
+  them. Do not start work directly from Inbox.
 - Use **Priority** (`P0`–`P2`), **Size** (`XS`–`XL`), **Start date** and **Target date** where
   they are known. The official MVP demo target is **Friday, 4 December 2026**.
-- Before starting an item, move it to **In progress** and assign it. If the item is missing,
-  create an issue (or a project draft) with its feature ID, evidence, expected result and
-  acceptance criteria; a one-line title is not a specification.
+- Before starting an item, triage it out of Inbox and move it to **In progress** and assign it.
+  If the item is missing, create an issue (or a project draft) with its feature ID, evidence,
+  expected result and acceptance criteria; a one-line title is not a specification.
 - On completion, comment with the commit, the exact verification command and the result, then
   move the item to **Done**. Close the linked issue only when its acceptance criteria pass.
 - The project needs the `project` scope once:
