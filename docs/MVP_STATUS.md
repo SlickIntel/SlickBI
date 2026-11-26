@@ -1,5 +1,6 @@
 # MVP status map — 0.0.3 "Workbench"
 
+Target official MVP demo: **Friday, 4 December 2026**.
 Snapshot: 2026-11-25. All 52 MVP-scope features are implemented; the remaining work is
 acceptance, quality and ship hardening.
 

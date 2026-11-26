@@ -24,6 +24,28 @@ If code and documentation disagree, that is a defect. Fix whichever is wrong in 
 Feature work is named by its ID from `FEATURES.md` (`D05`, `C02`, `X03`). Commits, tests and
 issues reference those IDs so the reason for a change is never a matter of memory.
 
+## Work tracking
+
+The SlickBI GitHub Project is the execution kanban for bugs, issues, future features and the
+roadmap. It is not a second specification: `PRODUCT.md`, `FEATURES.md`, `RELEASES.md` and
+`MVP.md` remain authoritative for scope and acceptance. The project holds live status, owners,
+target dates and links.
+
+- Find the project with `gh project list --owner darkfoam`; do not create a duplicate. The CLI
+  needs the `project` scope once: `gh auth refresh --hostname github.com -s project`.
+- Before starting any item, search the project and the repository issues, then move the item to
+  **In Progress** and assign it. If it does not exist, create it and give it its feature ID.
+- Every new bug, issue, pending request or future feature gets a project item. Record the
+  evidence, the exact expected result and the acceptance criteria in the item or its linked
+  issue; a one-line title is not a specification.
+- Use the project's existing **Status** field. If a **Future** option is missing, add it instead
+  of leaving post-MVP work in the current backlog. Future work must stay out of the MVP column.
+- On completion, comment with the commit, the exact verification command and the result, then
+  move the item to **Done**. Close the linked issue only when its acceptance criteria pass.
+- The roadmap target for the official MVP demo is **Friday, 4 December 2026**. The MVP item and
+  its release blockers live in the project; `RELEASES.md` and `MVP.md` define when it is honest
+  to call the MVP ready.
+
 ## Branch model
 
 - `dev` is the integration branch. **All work happens here.**

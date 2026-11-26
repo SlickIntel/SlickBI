@@ -230,6 +230,8 @@ release. They are not part of the MVP.
 |---|---|---|
 | I01 | An embedded Python 3 console that can use Pandas or Dask to modify and analyse data: data in, data out, with the result usable in charts. | Local analysis of your own data, so it would be free. A Julia and an R console would be welcome too. Not scheduled; no design decided. |
 | I02 | A data-manipulation and editing tab, opened first for a new source (like Tableau's data source view), to modify or enhance imported data before or after import/connection: calculated columns, cleaning, formatting, normalisation, and changing column types. | Local work on your own data, so it would be free. Not scheduled; no design decided. |
+| I03 | Free-form report layout: drag charts from the worksheet list onto a report, move and resize them, with grid snapping and free placement. | Post-MVP. The 0.0.3 report is a tiled grid; this needs a layout model, hit-testing, snapping, keyboard nudging and undo. Not scheduled. |
+| I04 | Long-operation progress and generated-example storage: choose a folder, cache generated data, show stage/rows/bytes/elapsed status with cancellation, and reuse the cache on reopen. | Partially present: playable examples cache under app support. The folder prompt, progress window, cancellation and integrity checks remain. Prerequisite for outside testers. |
 
 ## Internal, not a feature
 

@@ -82,6 +82,10 @@ merged to `main` and tagged there. Tags are never moved.
 
 ## 0.0.3 — Workbench (alpha, MVP)
 
+**Target external demo:** Friday, 4 December 2026. This is the date the official MVP must be
+ready to show to people outside the author. It does not move the version or the tag unless every
+exit criterion below passes.
+
 **Purpose:** the product exists. Someone who is not the author can use it.
 
 **Scope:** D06, D07, D14, D15, D18, D19, M03, M04, C01–C04, V08–V12, V23, T03, T05, T06,
