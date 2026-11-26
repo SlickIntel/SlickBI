@@ -700,7 +700,7 @@ impl SlickBiApp {
                     }
                 });
                 if ui
-                    .button("⚙ Settings")
+                    .button("Settings")
                     .on_hover_text("Appearance and application settings")
                     .clicked()
                 {
