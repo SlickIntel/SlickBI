@@ -24,6 +24,16 @@ If code and documentation disagree, that is a defect. Fix whichever is wrong in 
 Feature work is named by its ID from `FEATURES.md` (`D05`, `C02`, `X03`). Commits, tests and
 issues reference those IDs so the reason for a change is never a matter of memory.
 
+### Naming
+
+- **`0.0.3`** is a release version (the alpha "Workbench"); it is not a project item number.
+- **`MVP-01` … `MVP-20`** are acceptance criteria in `MVP.md`, not milestones. Use the full ID.
+- **`DS01` … `DS15`** are example dataset IDs in `EXAMPLE_DATASETS.md`; data-source features use
+  `D01` … `D19`.
+- **`P0` → `P1` → `P2`** are priority levels, highest to lowest. `P0` blocks the demo or makes
+  the product unusable; `P1` is required for the MVP demo or a serious defect; `P2` is normal or
+  future work.
+
 ## Work tracking
 
 The SlickBI GitHub Project is the execution kanban for bugs, issues, future features and the
