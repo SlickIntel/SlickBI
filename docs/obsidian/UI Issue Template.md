@@ -2,7 +2,7 @@
 id: UI-{{date:YYYYMMDD}}-01
 title: "{{title}}"
 status: open
-type: bug
+type: visual              # visual | bug | copy | accessibility | performance | missing-state | design-decision
 severity: medium
 area: start-screen
 build: ""
@@ -23,7 +23,7 @@ tags:
 
 ## 1. One-line summary \*
 
-‹What is wrong, in one sentence.›
+‹What looks wrong or should look different, in one sentence.›
 
 Example: “The Examples gallery clips long descriptions at 720 px, so the last line is unreadable.”
 
@@ -56,7 +56,7 @@ Example: “The Examples gallery clips long descriptions at 720 px, so the last 
 
 ## 5. Expected result \*
 
-Describe the finished state as if it were already fixed.
+Describe the finished visual state as if it were already fixed. Behaviour changes only where the visual fix needs them.
 
 - **Layout:** ‹position, width, spacing, alignment, wrapping›
 - **Behaviour:** ‹click, hover, focus, Escape, drag, scroll, resize›
