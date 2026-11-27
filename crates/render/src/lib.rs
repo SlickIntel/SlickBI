@@ -1067,12 +1067,14 @@ impl TextSink<'_> {
         let baseline = y + ascent;
 
         for glyph in glyphs {
-            let pen_x = glyph.position.x;
+            let _pen_x = glyph.position.x;
             let Some(outlined) = self.font.outline_glyph(glyph) else {
                 continue;
             };
             let bounds = outlined.px_bounds();
-            let gx = start + pen_x + bounds.min.x;
+            // `outlined` already carries the pen position in its bounds; adding `pen_x` here
+            // would space every glyph by the previous advance again.
+            let gx = start + bounds.min.x;
             let gy = baseline + bounds.min.y;
             if let Some(glyph_pixmap) = glyph_pixmap(&outlined, *color) {
                 self.pixmap.draw_pixmap(

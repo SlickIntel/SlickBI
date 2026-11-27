@@ -1125,7 +1125,7 @@ pub fn ds03(scale: Scale) -> ExampleContent {
         "coffee",
         "d3-weekday",
         "Revenue by weekday",
-        Chart::bar(&weekday, &revenue),
+        Chart::bar(&weekday, &revenue).sort(&revenue, Agg::Sum, true),
     );
     let weather_scatter = worksheet(
         "coffee",
@@ -1150,12 +1150,14 @@ pub fn ds03(scale: Scale) -> ExampleContent {
         "coffee",
         "d3-parameter-weather",
         "Revenue in one weather",
-        Chart::bar(&weekday, &revenue).filter(Filter {
-            field: slickbi_spec::FieldId::new(&weather),
-            op: FilterOp::Equal,
-            values: Vec::new(),
-            parameter: Some(slickbi_spec::ParamId::new("weather_choice")),
-        }),
+        Chart::bar(&weekday, &revenue)
+            .filter(Filter {
+                field: slickbi_spec::FieldId::new(&weather),
+                op: FilterOp::Equal,
+                values: Vec::new(),
+                parameter: Some(slickbi_spec::ParamId::new("weather_choice")),
+            })
+            .sort(&revenue, Agg::Sum, true),
     );
 
     ExampleContent {

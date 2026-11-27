@@ -265,6 +265,25 @@ pub fn render_report_preview(
     out: &Path,
     scale: f32,
 ) -> Result<(), CliError> {
+    render_report_impl(path, report, out, scale, true)
+}
+
+/// Renders a report without the preview watermark, for parity and export checks.
+///
+/// # Errors
+///
+/// Returns the same errors as [`render_report_preview`].
+pub fn render_report(path: &Path, report: &str, out: &Path, scale: f32) -> Result<(), CliError> {
+    render_report_impl(path, report, out, scale, false)
+}
+
+fn render_report_impl(
+    path: &Path,
+    report: &str,
+    out: &Path,
+    scale: f32,
+    watermark: bool,
+) -> Result<(), CliError> {
     let scz = Scz::open(path)?;
     let workbook = scz.workbook();
     let report = workbook
@@ -374,7 +393,7 @@ pub fn render_report_preview(
         background,
         ink,
         &layers,
-        true,
+        watermark,
     )?;
     std::fs::write(out, png)?;
     for path in temp_files {

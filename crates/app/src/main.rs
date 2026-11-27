@@ -1267,7 +1267,7 @@ impl SlickBiApp {
                     .stroke(egui::Stroke::new(1.0, theme.separator))
                     .inner_margin(egui::Margin::same(10))
                     .show(ui, |ui| match self.session.scene() {
-                        Some(scene) => draw_scene(ui, scene, dark),
+                        Some(scene) => draw_scene(ui, scene, dark, 1.0),
                         None => {
                             ui.allocate_ui_with_layout(
                                 egui::vec2(ui.available_width(), 360.0),
@@ -1724,9 +1724,6 @@ impl SlickBiApp {
     }
 
     fn report_canvas(&mut self, ui: &mut egui::Ui) {
-        /// Space reserved above an element's chart for its title, in points.
-        const TITLE_BAND: f32 = 22.0;
-
         if self.session.reports().is_empty() {
             ui.centered_and_justified(|ui| {
                 ui.label(
@@ -1762,174 +1759,18 @@ impl SlickBiApp {
         }
         ui.add_space(6.0);
 
-        let available = ui.available_size();
-        let scale =
-            slickbi_app::report_display_scale(report.canvas.width, f64::from(available.x)) as f32;
-        let size = egui::vec2(
-            report.canvas.width as f32 * scale,
-            report.canvas.height as f32 * scale,
+        let actions = paint_report_document(
+            ui,
+            &mut self.session,
+            &report,
+            report_index,
+            self.dark,
+            true,
         );
-        let (canvas_rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-        let painter = ui.painter_at(canvas_rect);
-
-        let (background, ink, report_dark) = theme_colors(report.theme.as_deref(), self.dark);
-        painter.rect_filled(canvas_rect, 8.0, background);
-        let report_chart_theme = chart_theme(report_dark);
-
-        let mut remove = None;
-        let mut jump = None;
-
-        for (index, element) in report.elements.iter().enumerate() {
-            let frame = slickbi_app::scaled_frame(&element.frame, f64::from(scale));
-            let rect = egui::Rect::from_min_size(
-                egui::pos2(
-                    canvas_rect.min.x + frame.x as f32,
-                    canvas_rect.min.y + frame.y as f32,
-                ),
-                egui::vec2(frame.width as f32, frame.height as f32).max(egui::vec2(40.0, 30.0)),
-            );
-
-            match &element.kind {
-                slickbi_spec::ElementKind::Chart { chart } => {
-                    // A click on a mark cross-filters the report; a click on the title band opens
-                    // the source worksheet (T06). The plot is always the part below the title.
-                    let response = ui
-                        .interact(
-                            rect,
-                            egui::Id::unique(("report-element", element.id.as_str())),
-                            egui::Sense::click(),
-                        )
-                        .on_hover_text(
-                            "Click a mark to filter the report; click the title to open the worksheet",
-                        );
-                    // The element title: the override, else the worksheet name, unless hidden.
-                    let show_title = chart.overrides.show_title.unwrap_or(true);
-                    let mut chart_rect = rect;
-                    if show_title && rect.height() > TITLE_BAND + 40.0 {
-                        let title = chart.title.clone().or_else(|| {
-                            self.session
-                                .workbook()
-                                .worksheets
-                                .iter()
-                                .find(|w| w.id == chart.worksheet)
-                                .map(|w| w.name.clone())
-                        });
-                        if let Some(title) = title {
-                            painter.text(
-                                rect.min,
-                                egui::Align2::LEFT_TOP,
-                                &title,
-                                egui::FontId::proportional(13.0),
-                                ink,
-                            );
-                            chart_rect = egui::Rect::from_min_max(
-                                rect.min + egui::vec2(0.0, TITLE_BAND),
-                                rect.max,
-                            );
-                        }
-                    }
-                    let padding = chart.overrides.padding.unwrap_or(0.0) as f32 * scale;
-                    if padding > 0.0 {
-                        chart_rect = chart_rect.shrink(padding);
-                    }
-                    let options = slickbi_scene::SceneOptions {
-                        show_axes: chart.overrides.show_axes.unwrap_or(true),
-                        show_legend: chart.overrides.show_legend.unwrap_or(true),
-                    };
-                    let scaled = (chart_rect.width().max(1.0), chart_rect.height().max(1.0));
-                    let placeholder = |text: &str| {
-                        painter.rect_filled(
-                            chart_rect,
-                            6.0,
-                            if report_dark {
-                                egui::Color32::from_rgba_unmultiplied(255, 255, 255, 18)
-                            } else {
-                                egui::Color32::from_rgba_unmultiplied(0, 0, 0, 12)
-                            },
-                        );
-                        painter.text(
-                            chart_rect.center(),
-                            egui::Align2::CENTER_CENTER,
-                            text,
-                            egui::FontId::proportional(13.0),
-                            report_chart_theme.placeholder,
-                        );
-                    };
-                    match self
-                        .session
-                        .scene_for_element(report_index, index, scaled, options)
-                    {
-                        Ok(Some(scene)) => {
-                            draw_scene_in(ui, &scene, chart_rect, report_dark);
-                            if response.clicked()
-                                && let Some(pointer) = response.interact_pointer_pos()
-                            {
-                                if pointer.y < chart_rect.min.y {
-                                    jump = Some(chart.worksheet.clone());
-                                } else {
-                                    let local_x = pointer.x - chart_rect.min.x;
-                                    let local_y = pointer.y - chart_rect.min.y;
-                                    match self.session.cross_filter_target(
-                                        &chart.worksheet,
-                                        &scene,
-                                        local_x,
-                                        local_y,
-                                    ) {
-                                        Some((field, value, label)) => {
-                                            self.session.set_cross_filter(
-                                                report_index,
-                                                element.id.clone(),
-                                                field,
-                                                value,
-                                                label,
-                                            );
-                                        }
-                                        None => self.session.clear_cross_filter(),
-                                    }
-                                }
-                            }
-                        }
-                        Ok(None) => placeholder("No shelves yet"),
-                        Err(_) => placeholder("Worksheet missing"),
-                    }
-                    if chart.overrides.border == Some(true) {
-                        painter.rect_stroke(
-                            rect,
-                            4.0,
-                            egui::Stroke::new(
-                                1.0,
-                                if report_dark {
-                                    egui::Color32::from_rgba_unmultiplied(255, 255, 255, 45)
-                                } else {
-                                    egui::Color32::from_rgba_unmultiplied(0, 0, 0, 40)
-                                },
-                            ),
-                            egui::StrokeKind::Inside,
-                        );
-                    }
-                }
-                slickbi_spec::ElementKind::Text { text } => {
-                    draw_text_block(&painter, rect, &text.markdown, ink);
-                }
-            }
-
-            let remove_rect = egui::Rect::from_min_size(
-                rect.right_top() + egui::vec2(-24.0, 4.0),
-                egui::vec2(20.0, 20.0),
-            );
-            if ui
-                .put(remove_rect, egui::Button::new("×").small())
-                .on_hover_text("Remove from report")
-                .clicked()
-            {
-                remove = Some(index);
-            }
-        }
-
-        if let Some(index) = remove {
+        if let Some(index) = actions.remove {
             self.session.remove_report_element(report_index, index);
         }
-        if let Some(worksheet) = jump
+        if let Some(worksheet) = actions.jump
             && self.session.activate_worksheet(&worksheet)
         {
             self.mode = Mode::Charts;
@@ -2974,6 +2815,199 @@ impl eframe::App for SlickBiApp {
     }
 }
 
+/// What a report canvas interaction asked the app to do.
+struct ReportActions {
+    remove: Option<usize>,
+    jump: Option<slickbi_spec::WorksheetId>,
+}
+
+/// Paints a report canvas without its document header.
+///
+/// The app calls this for the editable canvas; the image-parity test calls the same function
+/// with `editing = false`, so the screenshot and the app cannot drift into two implementations.
+fn paint_report_document(
+    ui: &mut egui::Ui,
+    session: &mut Session,
+    report: &slickbi_spec::Report,
+    report_index: usize,
+    dark: bool,
+    editing: bool,
+) -> ReportActions {
+    /// Space reserved above an element's chart for its title, in points.
+    const TITLE_BAND: f32 = 22.0;
+
+    let mut remove: Option<usize> = None;
+    let mut jump: Option<slickbi_spec::WorksheetId> = None;
+
+    let available = ui.available_size();
+    let scale =
+        slickbi_app::report_display_scale(report.canvas.width, f64::from(available.x)) as f32;
+    let size = egui::vec2(
+        report.canvas.width as f32 * scale,
+        report.canvas.height as f32 * scale,
+    );
+    let (canvas_rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let painter = ui.painter_at(canvas_rect);
+
+    let (background, ink, report_dark) = theme_colors(report.theme.as_deref(), dark);
+    painter.rect_filled(canvas_rect, 8.0, background);
+    let report_chart_theme = chart_theme(report_dark);
+
+    for (index, element) in report.elements.iter().enumerate() {
+        let frame = slickbi_app::scaled_frame(&element.frame, f64::from(scale));
+        let rect = egui::Rect::from_min_size(
+            egui::pos2(
+                canvas_rect.min.x + frame.x as f32,
+                canvas_rect.min.y + frame.y as f32,
+            ),
+            egui::vec2(frame.width as f32, frame.height as f32).max(egui::vec2(40.0, 30.0)),
+        );
+
+        match &element.kind {
+            slickbi_spec::ElementKind::Chart { chart } => {
+                // A click on a mark cross-filters the report; a click on the title band opens
+                // the source worksheet (T06). The plot is always the part below the title.
+                let response = ui
+                    .interact(
+                        rect,
+                        egui::Id::unique(("report-element", element.id.as_str())),
+                        egui::Sense::click(),
+                    )
+                    .on_hover_text(
+                        "Click a mark to filter the report; click the title to open the worksheet",
+                    );
+                // The element title: the override, else the worksheet name, unless hidden.
+                let show_title = chart.overrides.show_title.unwrap_or(true);
+                let mut chart_rect = rect;
+                if show_title && rect.height() > TITLE_BAND * scale + 40.0 {
+                    let title = chart.title.clone().or_else(|| {
+                        session
+                            .workbook()
+                            .worksheets
+                            .iter()
+                            .find(|w| w.id == chart.worksheet)
+                            .map(|w| w.name.clone())
+                    });
+                    if let Some(title) = title {
+                        painter.text(
+                            rect.min,
+                            egui::Align2::LEFT_TOP,
+                            &title,
+                            egui::FontId::proportional(13.0 * scale),
+                            ink,
+                        );
+                        chart_rect = egui::Rect::from_min_max(
+                            rect.min + egui::vec2(0.0, TITLE_BAND * scale),
+                            rect.max,
+                        );
+                    }
+                }
+                let padding = chart.overrides.padding.unwrap_or(0.0) as f32 * scale;
+                if padding > 0.0 {
+                    chart_rect = chart_rect.shrink(padding);
+                }
+                let options = slickbi_scene::SceneOptions {
+                    show_axes: chart.overrides.show_axes.unwrap_or(true),
+                    show_legend: chart.overrides.show_legend.unwrap_or(true),
+                };
+                // Build at native point size, then draw at the report scale. Building at the
+                // scaled size would change scene margins and text metrics relative to export.
+                let scene_scale = scale.max(0.01);
+                let scaled = (
+                    (chart_rect.width() / scene_scale).max(1.0),
+                    (chart_rect.height() / scene_scale).max(1.0),
+                );
+                let placeholder = |text: &str| {
+                    painter.rect_filled(
+                        chart_rect,
+                        6.0,
+                        if report_dark {
+                            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 18)
+                        } else {
+                            egui::Color32::from_rgba_unmultiplied(0, 0, 0, 12)
+                        },
+                    );
+                    painter.text(
+                        chart_rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        text,
+                        egui::FontId::proportional(13.0),
+                        report_chart_theme.placeholder,
+                    );
+                };
+                match session.scene_for_element(report_index, index, scaled, options) {
+                    Ok(Some(scene)) => {
+                        draw_scene_in(ui, &scene, chart_rect, report_dark, scene_scale);
+                        if response.clicked()
+                            && let Some(pointer) = response.interact_pointer_pos()
+                        {
+                            if pointer.y < chart_rect.min.y {
+                                jump = Some(chart.worksheet.clone());
+                            } else {
+                                let local_x = pointer.x - chart_rect.min.x;
+                                let local_y = pointer.y - chart_rect.min.y;
+                                match session.cross_filter_target(
+                                    &chart.worksheet,
+                                    &scene,
+                                    local_x,
+                                    local_y,
+                                ) {
+                                    Some((field, value, label)) => {
+                                        session.set_cross_filter(
+                                            report_index,
+                                            element.id.clone(),
+                                            field,
+                                            value,
+                                            label,
+                                        );
+                                    }
+                                    None => session.clear_cross_filter(),
+                                }
+                            }
+                        }
+                    }
+                    Ok(None) => placeholder("No shelves yet"),
+                    Err(_) => placeholder("Worksheet missing"),
+                }
+                if chart.overrides.border == Some(true) {
+                    painter.rect_stroke(
+                        rect,
+                        4.0,
+                        egui::Stroke::new(
+                            1.0,
+                            if report_dark {
+                                egui::Color32::from_rgba_unmultiplied(255, 255, 255, 45)
+                            } else {
+                                egui::Color32::from_rgba_unmultiplied(0, 0, 0, 40)
+                            },
+                        ),
+                        egui::StrokeKind::Inside,
+                    );
+                }
+            }
+            slickbi_spec::ElementKind::Text { text } => {
+                draw_text_block(&painter, rect, &text.markdown, ink, scale);
+            }
+        }
+
+        if editing {
+            let remove_rect = egui::Rect::from_min_size(
+                rect.right_top() + egui::vec2(-24.0, 4.0),
+                egui::vec2(20.0, 20.0),
+            );
+            if ui
+                .put(remove_rect, egui::Button::new("×").small())
+                .on_hover_text("Remove from report")
+                .clicked()
+            {
+                remove = Some(index);
+            }
+        }
+    }
+
+    ReportActions { remove, jump }
+}
+
 fn install_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     fonts.font_data.insert(
@@ -3118,15 +3152,21 @@ fn theme_colors(theme: Option<&str>, app_dark: bool) -> (egui::Color32, egui::Co
     }
 }
 
-fn draw_text_block(painter: &egui::Painter, rect: egui::Rect, markdown: &str, ink: egui::Color32) {
+fn draw_text_block(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    markdown: &str,
+    ink: egui::Color32,
+    text_scale: f32,
+) {
     let mut y = rect.min.y;
     for line in markdown.lines() {
         let (text, size) = if let Some(rest) = line.strip_prefix("# ") {
-            (rest, 20.0)
+            (rest, 20.0 * text_scale)
         } else if let Some(rest) = line.strip_prefix("## ") {
-            (rest, 16.0)
+            (rest, 16.0 * text_scale)
         } else {
-            (line, 13.0)
+            (line, 13.0 * text_scale)
         };
         if !text.is_empty() {
             painter.text(
@@ -3137,7 +3177,7 @@ fn draw_text_block(painter: &egui::Painter, rect: egui::Rect, markdown: &str, in
                 ink,
             );
         }
-        y += size + 6.0;
+        y += size + 6.0 * text_scale;
         if y > rect.max.y {
             break;
         }
@@ -3370,10 +3410,10 @@ fn chart_theme(dark: bool) -> ChartTheme {
     }
 }
 
-fn draw_scene(ui: &mut egui::Ui, scene: &Scene, dark: bool) {
+fn draw_scene(ui: &mut egui::Ui, scene: &Scene, dark: bool, scene_scale: f32) {
     let size = egui::vec2(scene.width, scene.height);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
-    draw_scene_in(ui, scene, rect, dark);
+    draw_scene_in(ui, scene, rect, dark, scene_scale);
 
     if let Some(pointer) = response.hover_pos() {
         let local = pointer - rect.min;
@@ -3387,28 +3427,31 @@ fn draw_scene(ui: &mut egui::Ui, scene: &Scene, dark: bool) {
     }
 }
 
-fn draw_scene_in(ui: &mut egui::Ui, scene: &Scene, rect: egui::Rect, dark: bool) {
+fn draw_scene_in(ui: &mut egui::Ui, scene: &Scene, rect: egui::Rect, dark: bool, scene_scale: f32) {
     let theme = chart_theme(dark);
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0.0, theme.background);
 
     let plot = egui::Rect::from_min_size(
-        rect.min + egui::vec2(scene.plot.x, scene.plot.y),
-        egui::vec2(scene.plot.width, scene.plot.height),
+        rect.min + egui::vec2(scene.plot.x * scene_scale, scene.plot.y * scene_scale),
+        egui::vec2(
+            scene.plot.width * scene_scale,
+            scene.plot.height * scene_scale,
+        ),
     );
     let has_axes = !scene.x_axis.ticks.is_empty() || !scene.y_axis.ticks.is_empty();
     if has_axes {
         for tick in &scene.y_axis.ticks {
-            let y = rect.min.y + tick.position;
+            let y = rect.min.y + tick.position * scene_scale;
             painter.line_segment(
                 [egui::pos2(plot.min.x, y), egui::pos2(plot.max.x, y)],
-                egui::Stroke::new(1.0, theme.grid),
+                egui::Stroke::new(scene_scale, theme.grid),
             );
         }
         painter.rect_stroke(
             plot,
             0.0,
-            egui::Stroke::new(1.0, theme.axis),
+            egui::Stroke::new(scene_scale, theme.axis),
             egui::StrokeKind::Inside,
         );
     }
@@ -3418,39 +3461,43 @@ fn draw_scene_in(ui: &mut egui::Ui, scene: &Scene, rect: egui::Rect, dark: bool)
         match &series.kind {
             SeriesKind::Bars(bars) => {
                 for bar in bars {
-                    paint_bar(&painter, rect.min, bar, color);
+                    paint_bar(&painter, rect.min, bar, color, scene_scale);
                 }
             }
             SeriesKind::Heat(cells) => {
                 for cell in cells {
                     painter.rect_filled(
                         egui::Rect::from_min_size(
-                            rect.min + egui::vec2(cell.x, cell.y),
-                            egui::vec2(cell.width.max(0.0), cell.height.max(0.0)),
+                            rect.min + egui::vec2(cell.x * scene_scale, cell.y * scene_scale),
+                            egui::vec2(
+                                (cell.width * scene_scale).max(0.0),
+                                (cell.height * scene_scale).max(0.0),
+                            ),
                         ),
                         0.0,
                         scene_color(cell.color, dark),
                     );
                 }
             }
-            SeriesKind::Line(points) => paint_line(&painter, rect.min, points, color),
+            SeriesKind::Line(points) => paint_line(&painter, rect.min, points, color, scene_scale),
             SeriesKind::Area(points) => {
-                paint_area(&painter, rect.min, plot, points, color);
-                paint_line(&painter, rect.min, points, color);
+                paint_area(&painter, rect.min, plot, points, color, scene_scale);
+                paint_line(&painter, rect.min, points, color, scene_scale);
             }
             SeriesKind::Points(points) => {
                 for point in points {
-                    let center = rect.min + egui::vec2(point.x, point.y);
-                    painter.circle_filled(center, point.radius, color);
+                    let center =
+                        rect.min + egui::vec2(point.x * scene_scale, point.y * scene_scale);
+                    painter.circle_filled(center, point.radius * scene_scale, color);
                 }
             }
-            SeriesKind::Arc(slice) => paint_arc(&painter, rect.min, slice, color),
+            SeriesKind::Arc(slice) => paint_arc(&painter, rect.min, slice, color, scene_scale),
             SeriesKind::Text(text) => {
                 painter.text(
                     rect.center(),
                     egui::Align2::CENTER_CENTER,
                     text,
-                    egui::FontId::proportional(30.0),
+                    egui::FontId::proportional(30.0 * scene_scale),
                     theme.ink,
                 );
             }
@@ -3458,69 +3505,83 @@ fn draw_scene_in(ui: &mut egui::Ui, scene: &Scene, rect: egui::Rect, dark: bool)
     }
 
     if let Some(table) = &scene.table {
-        let top = rect.min.y + table.y;
+        let top = rect.min.y + table.y * scene_scale;
         for (index, header) in table.headers.iter().enumerate() {
-            let x = rect.min.x + table.x + table.column_width * index as f32 + 4.0;
+            let x = rect.min.x
+                + table.x * scene_scale
+                + table.column_width * scene_scale * index as f32
+                + 4.0 * scene_scale;
             painter.text(
                 egui::pos2(x, top),
                 egui::Align2::LEFT_TOP,
                 header,
-                egui::FontId::proportional(11.0),
+                egui::FontId::proportional(11.0 * scene_scale),
                 theme.ink,
             );
         }
-        let separator = top + table.header_height;
+        let separator = top + table.header_height * scene_scale;
         painter.line_segment(
             [
-                egui::pos2(rect.min.x + table.x, separator),
-                egui::pos2(rect.min.x + table.x + table.width, separator),
+                egui::pos2(rect.min.x + table.x * scene_scale, separator),
+                egui::pos2(
+                    rect.min.x + (table.x + table.width) * scene_scale,
+                    separator,
+                ),
             ],
-            egui::Stroke::new(1.0, theme.separator),
+            egui::Stroke::new(scene_scale, theme.separator),
         );
-        let mut row_top = separator + (table.row_height - 10.0) / 2.0;
+        let mut row_top = separator + (table.row_height * scene_scale - 10.0 * scene_scale) / 2.0;
         for row in &table.rows {
             for (index, cell) in row.iter().enumerate() {
-                let x = rect.min.x + table.x + table.column_width * index as f32 + 4.0;
+                let x = rect.min.x
+                    + table.x * scene_scale
+                    + table.column_width * scene_scale * index as f32
+                    + 4.0 * scene_scale;
                 painter.text(
                     egui::pos2(x, row_top),
                     egui::Align2::LEFT_TOP,
                     cell,
-                    egui::FontId::proportional(10.0),
+                    egui::FontId::proportional(10.0 * scene_scale),
                     theme.muted,
                 );
             }
-            row_top += table.row_height;
+            row_top += table.row_height * scene_scale;
         }
     }
 
     for label in &scene.labels {
         painter.text(
-            egui::pos2(rect.min.x + label.x, rect.min.y + label.y),
+            egui::pos2(
+                rect.min.x + label.x * scene_scale,
+                rect.min.y + label.y * scene_scale,
+            ),
             egui::Align2::CENTER_BOTTOM,
             &label.text,
-            egui::FontId::proportional(10.0),
+            egui::FontId::proportional(10.0 * scene_scale),
             theme.ink,
         );
     }
 
-    let font = egui::FontId::proportional(11.0);
+    let font = egui::FontId::proportional(11.0 * scene_scale);
     let label_colour = theme.muted;
     if !scene.legend.is_empty() {
-        let mut x = rect.min.x + scene.plot.x;
-        let center_y = rect.min.y + scene.plot.y - LEGEND_HEIGHT / 2.0;
+        let mut x = rect.min.x + scene.plot.x * scene_scale;
+        let center_y = rect.min.y + (scene.plot.y - LEGEND_HEIGHT / 2.0) * scene_scale;
         for entry in &scene.legend {
             let color = scene_color(entry.color, dark);
-            let swatch =
-                egui::Rect::from_center_size(egui::pos2(x + 5.0, center_y), egui::vec2(10.0, 10.0));
+            let swatch = egui::Rect::from_center_size(
+                egui::pos2(x + 5.0 * scene_scale, center_y),
+                egui::vec2(10.0 * scene_scale, 10.0 * scene_scale),
+            );
             painter.rect_filled(swatch, 2.0, color);
             let text_rect = painter.text(
-                egui::pos2(x + 16.0, center_y),
+                egui::pos2(x + 16.0 * scene_scale, center_y),
                 egui::Align2::LEFT_CENTER,
                 &entry.label,
                 font.clone(),
                 label_colour,
             );
-            x = text_rect.right() + 16.0;
+            x = text_rect.right() + 16.0 * scene_scale;
         }
     }
     if let Some(title) = &scene.y_title {
@@ -3531,8 +3592,8 @@ fn draw_scene_in(ui: &mut egui::Ui, scene: &Scene, rect: egui::Rect, dark: bool)
         };
         painter.text(
             egui::pos2(
-                rect.min.x + scene.plot.x,
-                rect.min.y + scene.plot.y - legend - TITLE_SPACE / 2.0,
+                rect.min.x + scene.plot.x * scene_scale,
+                rect.min.y + (scene.plot.y - legend - TITLE_SPACE / 2.0) * scene_scale,
             ),
             egui::Align2::LEFT_CENTER,
             title,
@@ -3543,8 +3604,8 @@ fn draw_scene_in(ui: &mut egui::Ui, scene: &Scene, rect: egui::Rect, dark: bool)
     if let Some(title) = &scene.x_title {
         painter.text(
             egui::pos2(
-                rect.min.x + scene.plot.x + scene.plot.width / 2.0,
-                rect.min.y + scene.plot.y + scene.plot.height + 20.0,
+                rect.min.x + (scene.plot.x + scene.plot.width / 2.0) * scene_scale,
+                rect.min.y + (scene.plot.y + scene.plot.height + 20.0) * scene_scale,
             ),
             egui::Align2::CENTER_TOP,
             title,
@@ -3555,7 +3616,10 @@ fn draw_scene_in(ui: &mut egui::Ui, scene: &Scene, rect: egui::Rect, dark: bool)
     if has_axes {
         for tick in &scene.y_axis.ticks {
             painter.text(
-                egui::pos2(plot.min.x - 6.0, rect.min.y + tick.position),
+                egui::pos2(
+                    plot.min.x - 6.0 * scene_scale,
+                    rect.min.y + tick.position * scene_scale,
+                ),
                 egui::Align2::RIGHT_CENTER,
                 &tick.text,
                 font.clone(),
@@ -3564,7 +3628,10 @@ fn draw_scene_in(ui: &mut egui::Ui, scene: &Scene, rect: egui::Rect, dark: bool)
         }
         for tick in &scene.x_axis.ticks {
             painter.text(
-                egui::pos2(rect.min.x + tick.position, plot.max.y + 6.0),
+                egui::pos2(
+                    rect.min.x + tick.position * scene_scale,
+                    plot.max.y + 6.0 * scene_scale,
+                ),
                 egui::Align2::CENTER_TOP,
                 &tick.text,
                 font.clone(),
@@ -3589,12 +3656,18 @@ fn scene_color(color: [f32; 4], dark: bool) -> egui::Color32 {
     )
 }
 
-fn paint_bar(painter: &egui::Painter, origin: egui::Pos2, bar: &Bar, color: egui::Color32) {
+fn paint_bar(
+    painter: &egui::Painter,
+    origin: egui::Pos2,
+    bar: &Bar,
+    color: egui::Color32,
+    scale: f32,
+) {
     let rect = egui::Rect::from_min_size(
-        origin + egui::vec2(bar.x, bar.y),
-        egui::vec2(bar.width, bar.height),
+        origin + egui::vec2(bar.x * scale, bar.y * scale),
+        egui::vec2(bar.width * scale, bar.height * scale),
     );
-    painter.rect_filled(rect, 2.0, color);
+    painter.rect_filled(rect, 2.0 * scale, color);
 }
 
 fn paint_line(
@@ -3602,12 +3675,16 @@ fn paint_line(
     origin: egui::Pos2,
     points: &[slickbi_scene::Point],
     color: egui::Color32,
+    scale: f32,
 ) {
     let line: Vec<egui::Pos2> = points
         .iter()
-        .map(|p| origin + egui::vec2(p.x, p.y))
+        .map(|p| origin + egui::vec2(p.x * scale, p.y * scale))
         .collect();
-    painter.add(egui::Shape::line(line, egui::Stroke::new(1.5, color)));
+    painter.add(egui::Shape::line(
+        line,
+        egui::Stroke::new(1.5 * scale, color),
+    ));
 }
 
 fn paint_area(
@@ -3616,19 +3693,20 @@ fn paint_area(
     plot: egui::Rect,
     points: &[slickbi_scene::Point],
     color: egui::Color32,
+    scale: f32,
 ) {
     if points.len() < 2 {
         return;
     }
     let mut polygon: Vec<egui::Pos2> = points
         .iter()
-        .map(|p| origin + egui::vec2(p.x, p.y))
+        .map(|p| origin + egui::vec2(p.x * scale, p.y * scale))
         .collect();
     polygon.push(egui::pos2(
-        origin.x + points.last().expect("len >= 2").x,
+        origin.x + points.last().expect("len >= 2").x * scale,
         plot.max.y,
     ));
-    polygon.push(egui::pos2(origin.x + points[0].x, plot.max.y));
+    polygon.push(egui::pos2(origin.x + points[0].x * scale, plot.max.y));
     let fill = egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 40);
     painter.add(egui::Shape::convex_polygon(
         polygon,
@@ -3643,6 +3721,7 @@ fn paint_arc(
     origin: egui::Pos2,
     slice: &slickbi_scene::ArcSlice,
     color: egui::Color32,
+    scale: f32,
 ) {
     let sweep = slice.end - slice.start;
     let steps = ((sweep.abs() / std::f32::consts::TAU) * 90.0)
@@ -3651,18 +3730,18 @@ fn paint_arc(
     let point = |angle: f32, radius: f32| {
         origin
             + egui::vec2(
-                slice.center.x + radius * angle.sin(),
-                slice.center.y - radius * angle.cos(),
+                (slice.center.x + radius * angle.sin()) * scale,
+                (slice.center.y - radius * angle.cos()) * scale,
             )
     };
 
     if slice.inner_radius <= 0.0 {
-        let center = origin + egui::vec2(slice.center.x, slice.center.y);
+        let center = origin + egui::vec2(slice.center.x * scale, slice.center.y * scale);
         let mut mesh = egui::Mesh::default();
         mesh.colored_vertex(center, color);
         for step in 0..=steps {
             let angle = slice.start + sweep * (step as f32 / steps as f32);
-            mesh.colored_vertex(point(angle, slice.radius), color);
+            mesh.colored_vertex(point(angle, slice.radius * scale), color);
         }
         for step in 0..steps {
             mesh.add_triangle(0, (step + 1) as u32, (step + 2) as u32);
@@ -3676,7 +3755,7 @@ fn paint_arc(
     for step in 0..=steps {
         let angle = slice.start + sweep * (step as f32 / steps as f32);
         mesh.colored_vertex(point(angle, slice.radius), color);
-        mesh.colored_vertex(point(angle, slice.inner_radius), color);
+        mesh.colored_vertex(point(angle, slice.inner_radius * scale), color);
     }
     for step in 0..steps {
         let outer = (step * 2) as u32;
@@ -3699,9 +3778,13 @@ fn to_color(color: [f32; 4]) -> egui::Color32 {
 #[cfg(test)]
 mod tests {
     use super::{
-        Appearance, chart_theme, expression_has_division, resolve_dark, scene_color, theme_colors,
+        Appearance, chart_theme, expression_has_division, install_fonts, install_style,
+        paint_report_document, resolve_dark, scene_color, theme_colors,
     };
     use eframe::egui;
+    use egui_kittest::Harness;
+    use image::RgbaImage;
+    use slickbi_examples::{ExampleId, Scale};
 
     #[test]
     fn division_is_detected_outside_text_and_field_names() {
@@ -3755,5 +3838,143 @@ mod tests {
         assert!(dark.r() >= light.r());
         assert!(dark.g() >= light.g());
         assert!(dark.b() >= light.b());
+    }
+
+    /// A channel difference below this is renderer anti-aliasing, not a layout change.
+    const MVP18_CHANNEL_TOLERANCE: i16 = 64;
+    /// The documented share of pixels that may differ between the two rasterisers.
+    const MVP18_MAX_DIFFERING: f64 = 0.05;
+
+    fn image_diff(left: &RgbaImage, right: &RgbaImage, label: &str) -> f64 {
+        assert_eq!(left.dimensions(), right.dimensions(), "{label} image size");
+        let mut differing = 0_u64;
+        let mut worst = 0_i16;
+        let mut worst_at = (0, 0);
+        for (x, y, a) in left.enumerate_pixels() {
+            let b = right.get_pixel(x, y);
+            let delta = (0..3)
+                .map(|channel| (i16::from(a[channel]) - i16::from(b[channel])).abs())
+                .max()
+                .unwrap_or(0);
+            if delta > MVP18_CHANNEL_TOLERANCE {
+                differing += 1;
+            }
+            if delta > worst {
+                worst = delta;
+                worst_at = (x, y);
+            }
+        }
+        let total = u64::from(left.width()) * u64::from(left.height());
+        let fraction = differing as f64 / total as f64;
+        let dir = std::path::Path::new("target/image-diff");
+        std::fs::create_dir_all(dir).ok();
+        left.save(dir.join(format!("{label}-app.png"))).ok();
+        right.save(dir.join(format!("{label}-export.png"))).ok();
+        let mut diff = RgbaImage::new(left.width(), left.height());
+        for (x, y, a) in left.enumerate_pixels() {
+            let b = right.get_pixel(x, y);
+            let delta = (0..3)
+                .map(|channel| (i16::from(a[channel]) - i16::from(b[channel])).abs())
+                .max()
+                .unwrap_or(0) as u8;
+            diff.put_pixel(x, y, image::Rgba([delta, delta, delta, 255]));
+        }
+        diff.save(dir.join(format!("{label}-diff.png"))).ok();
+        eprintln!(
+            "{label}: differing={differing}/{total} ({:.3}%), worst={worst} at {worst_at:?}; images in target/image-diff",
+            fraction * 100.0
+        );
+        fraction
+    }
+
+    fn check_mvp18(render_width: u32) {
+        let mut session = slickbi_app::Session::new();
+        session
+            .load_example(ExampleId::Ds03, Scale::Test)
+            .expect("example loads");
+        let report = session
+            .active_report_doc()
+            .cloned()
+            .expect("the example has a report");
+        let report_name = report.name.clone();
+        let canvas_width = report.canvas.width as u32;
+        let canvas_height = report.canvas.height as u32;
+        let render_scale = f64::from(render_width) / f64::from(canvas_width);
+        let render_height = (f64::from(canvas_height) * render_scale).round() as u32;
+        let path = std::env::temp_dir().join(format!("slickbi-mvp18-{}.scz", std::process::id()));
+        session.save(&path).expect("report workbook saves");
+
+        let export_path =
+            std::env::temp_dir().join(format!("slickbi-mvp18-export-{}.png", std::process::id()));
+        slickbi_cli::render_report(&path, &report_name, &export_path, render_scale as f32)
+            .expect("CLI renders the report");
+        let export = image::open(&export_path)
+            .expect("export PNG opens")
+            .to_rgba8();
+
+        // eframe's root UI has an 8 pt margin around the app content. Render a slightly larger
+        // harness and crop that margin so the comparison starts at the canvas origin.
+        const ROOT_MARGIN: u32 = 8;
+        let size = egui::vec2(
+            render_width as f32 + ROOT_MARGIN as f32 * 2.0,
+            render_height as f32 + ROOT_MARGIN as f32 * 2.0,
+        );
+        let mut harness = Harness::builder()
+            .with_size(size)
+            .with_context_setup(|ctx| {
+                install_fonts(ctx);
+                install_style(ctx, false);
+                ctx.all_styles_mut(|style| {
+                    style.spacing.window_margin = egui::Margin::ZERO;
+                    style.spacing.menu_margin = egui::Margin::ZERO;
+                });
+            })
+            .wgpu()
+            .build_ui(move |ui| {
+                let _ = paint_report_document(ui, &mut session, &report, 0, false, false);
+            });
+        harness.run();
+        let rendered = harness.render().expect("the app canvas renders");
+        let app = image::imageops::crop_imm(
+            &rendered,
+            ROOT_MARGIN,
+            ROOT_MARGIN,
+            render_width,
+            render_height,
+        )
+        .to_image();
+        let fraction = image_diff(&app, &export, &format!("mvp18-{render_width}"));
+        assert!(
+            fraction <= MVP18_MAX_DIFFERING,
+            "app and export report images at {render_width} px differ on {:.3}% of pixels (limit {:.1}%)",
+            fraction * 100.0,
+            MVP18_MAX_DIFFERING * 100.0
+        );
+
+        std::fs::remove_file(&path).ok();
+        std::fs::remove_file(&export_path).ok();
+    }
+
+    #[test]
+    fn mvp18_app_and_export_report_images_match() {
+        for width in [1400, 900] {
+            check_mvp18(width);
+        }
+    }
+
+    #[test]
+    fn mvp18_diff_detects_a_deliberate_change() {
+        let left = RgbaImage::from_pixel(100, 100, image::Rgba([255, 255, 255, 255]));
+        let mut right = left.clone();
+        for y in 0..100 {
+            for x in 0..30 {
+                right.put_pixel(x, y, image::Rgba([255, 0, 0, 255]));
+            }
+        }
+        let fraction = image_diff(&left, &right, "mvp18-negative");
+        assert!(
+            fraction > MVP18_MAX_DIFFERING,
+            "a 30% colour change must exceed the tolerance"
+        );
     }
 }
