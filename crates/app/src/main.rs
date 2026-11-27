@@ -12,7 +12,10 @@ use slickbi_app::{
 };
 use slickbi_connectors::DatabaseKind;
 use slickbi_scene::{Bar, LEGEND_HEIGHT, Scene, SeriesKind, TITLE_SPACE};
-use slickbi_spec::{Agg, Channel, DataType, FieldId, FilterOp, Mark, ParamId, Role, Scalar};
+use slickbi_spec::{
+    Agg, Channel, DataType, FieldId, FilterOp, Margins, Mark, Orientation, PageSetup, PageSize,
+    ParamId, ReportTarget, Role, Scalar,
+};
 
 fn main() -> eframe::Result {
     std::panic::set_hook(Box::new(|info| {
@@ -66,6 +69,42 @@ enum Mode {
     Reports,
 }
 
+/// Whether a report is being shown or composed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum ReportMode {
+    #[default]
+    Present,
+    Edit,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ResizeHandle {
+    Left,
+    Right,
+    Top,
+    Bottom,
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+#[derive(Clone, Copy)]
+struct ElementDrag {
+    index: usize,
+    origin: egui::Pos2,
+    frame: slickbi_spec::Rect,
+    handle: Option<ResizeHandle>,
+}
+
+#[derive(Default)]
+struct ReportEditState {
+    selected: Option<usize>,
+    drag: Option<ElementDrag>,
+    text_edit: Option<(usize, String)>,
+    guides: Vec<(bool, f64)>,
+}
+
 /// An action requested by the tab strip, applied after the strip is drawn.
 enum TabAction {
     Activate(usize),
@@ -82,6 +121,8 @@ enum TabAction {
 enum ElementAction {
     Remove(usize),
     Reorder(usize, isize),
+    Front(usize),
+    Back(usize),
     Move(usize, f64, f64),
     Resize(usize, f64, f64),
 }
@@ -105,6 +146,10 @@ struct SlickBiApp {
     examples_open: bool,
     settings_open: bool,
     appearance: Appearance,
+    report_mode: ReportMode,
+    report_fit_window: bool,
+    report_fullscreen: bool,
+    report_edit: ReportEditState,
     recent: RecentFiles,
     current_workbook: Option<PathBuf>,
 
@@ -179,6 +224,10 @@ impl SlickBiApp {
             examples_open: false,
             settings_open: false,
             appearance,
+            report_mode: ReportMode::Present,
+            report_fit_window: true,
+            report_fullscreen: false,
+            report_edit: ReportEditState::default(),
             recent: RecentFiles::load(),
             current_workbook: None,
             calc_open: false,
@@ -329,6 +378,8 @@ impl SlickBiApp {
                 self.start_error = None;
                 self.notice = None;
                 self.mode = Mode::Charts;
+                self.report_mode = ReportMode::Present;
+                self.report_fullscreen = false;
             }
             Err(error) => {
                 self.report_error(format!("Could not open {}: {error}", path.display()));
@@ -711,6 +762,8 @@ impl SlickBiApp {
                     .clicked()
                 {
                     self.mode = Mode::Reports;
+                    self.report_mode = ReportMode::Present;
+                    self.report_fullscreen = false;
                 }
                 if ui
                     .selectable_label(self.mode == Mode::Charts, "Charts")
@@ -1267,7 +1320,7 @@ impl SlickBiApp {
                     .stroke(egui::Stroke::new(1.0, theme.separator))
                     .inner_margin(egui::Margin::same(10))
                     .show(ui, |ui| match self.session.scene() {
-                        Some(scene) => draw_scene(ui, scene, dark, 1.0),
+                        Some(scene) => draw_scene(ui, scene, dark, 1.0, None),
                         None => {
                             ui.allocate_ui_with_layout(
                                 egui::vec2(ui.available_width(), 360.0),
@@ -1383,6 +1436,127 @@ impl SlickBiApp {
             });
             return;
         }
+        match self.report_mode {
+            ReportMode::Present => self.present_reports_ui(ui),
+            ReportMode::Edit => self.edit_reports_ui(ui),
+        }
+    }
+
+    fn present_reports_ui(&mut self, ui: &mut egui::Ui) {
+        if self.session.reports().is_empty() {
+            ui.centered_and_justified(|ui| {
+                ui.label(egui::RichText::new("No reports yet — create one in Edit mode.").weak());
+            });
+            return;
+        }
+        let count = self.session.reports().len();
+        let active = self.session.active_report();
+        let (previous, next) = ui.input(|input| {
+            (
+                input.key_pressed(egui::Key::ArrowLeft),
+                input.key_pressed(egui::Key::ArrowRight),
+            )
+        });
+        if previous && count > 0 {
+            self.session.set_active_report((active + count - 1) % count);
+        }
+        if next && count > 0 {
+            self.session.set_active_report((active + 1) % count);
+        }
+        let name = self
+            .session
+            .active_report_doc()
+            .map(|report| report.name.clone())
+            .unwrap_or_default();
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new(format!("{name} · Present")).strong());
+            if ui.button("Edit").clicked() {
+                self.report_mode = ReportMode::Edit;
+                self.report_fit_window = true;
+            }
+            if ui
+                .selectable_label(self.report_fit_window, "Fit window")
+                .clicked()
+            {
+                self.report_fit_window = true;
+            }
+            if ui.button("Full screen").clicked() {
+                self.report_fullscreen = true;
+                self.report_fit_window = true;
+                ui.ctx()
+                    .send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+            }
+            if count > 1 {
+                ui.label(
+                    egui::RichText::new(format!("{} / {}", active + 1, count))
+                        .small()
+                        .weak(),
+                );
+            }
+        });
+        ui.separator();
+        egui::CentralPanel::default().show(ui, |ui| {
+            if self.report_fit_window {
+                self.report_canvas(ui, true);
+            } else {
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        self.report_canvas(ui, false);
+                    });
+            }
+        });
+    }
+
+    fn fullscreen_reports_ui(&mut self, ui: &mut egui::Ui) {
+        if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+            self.report_fullscreen = false;
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+            return;
+        }
+        let count = self.session.reports().len();
+        if count > 1 {
+            let active = self.session.active_report();
+            if ui.input(|input| input.key_pressed(egui::Key::ArrowLeft)) {
+                self.session.set_active_report((active + count - 1) % count);
+            }
+            if ui.input(|input| input.key_pressed(egui::Key::ArrowRight)) {
+                self.session.set_active_report((active + 1) % count);
+            }
+        }
+        egui::CentralPanel::default().show(ui, |ui| {
+            self.report_canvas(ui, true);
+        });
+    }
+
+    fn edit_reports_ui(&mut self, ui: &mut egui::Ui) {
+        if self.session.worksheet_count() == 0 {
+            ui.centered_and_justified(|ui| {
+                ui.label(
+                    egui::RichText::new(
+                        "Open a data file to build charts, then compose them into a report.",
+                    )
+                    .weak(),
+                );
+            });
+            return;
+        }
+
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("Report · Edit").strong());
+            if ui.button("Present").clicked() {
+                self.report_mode = ReportMode::Present;
+                self.report_fit_window = true;
+                self.report_fullscreen = false;
+            }
+            ui.label(
+                egui::RichText::new("Drag charts from the list; use handles to resize.")
+                    .small()
+                    .weak(),
+            );
+        });
+        ui.separator();
 
         egui::Panel::left("report-palette")
             .resizable(true)
@@ -1400,7 +1574,7 @@ impl SlickBiApp {
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    self.report_canvas(ui);
+                    self.report_canvas(ui, false);
                 });
         });
     }
@@ -1450,6 +1624,129 @@ impl SlickBiApp {
             return;
         }
 
+        let target = self
+            .session
+            .report_target(active)
+            .unwrap_or(ReportTarget::Screen);
+        let mut page = match target {
+            ReportTarget::Screen => PageSetup {
+                size: PageSize::A4,
+                orientation: Orientation::Portrait,
+                margins: Margins::inch(),
+            },
+            ReportTarget::Print { page } => page,
+        };
+        let mut page_changed = false;
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("Page").small().weak());
+            let label = match target {
+                ReportTarget::Screen => "Screen",
+                ReportTarget::Print { page } => match page.size {
+                    PageSize::A4 => "A4",
+                    PageSize::Letter => "Letter",
+                    PageSize::Legal => "Legal",
+                    PageSize::Custom { .. } => "Custom",
+                },
+            };
+            egui::ComboBox::from_id_salt("report-page-combo")
+                .selected_text(label)
+                .show_ui(ui, |ui| {
+                    if ui.selectable_label(matches!(target, ReportTarget::Screen), "Screen").clicked() {
+                        self.session.set_report_target(active, ReportTarget::Screen);
+                    }
+                    for (size, name) in [
+                        (PageSize::A4, "A4"),
+                        (PageSize::Letter, "Letter"),
+                        (PageSize::Legal, "Legal"),
+                        (PageSize::Custom { width: custom_page_size(page).0, height: custom_page_size(page).1 }, "Custom"),
+                    ] {
+                        if ui.selectable_label(
+                            matches!(target, ReportTarget::Print { page: current } if current.size == size),
+                            name,
+                        ).clicked() {
+                            page.size = size;
+                            page_changed = true;
+                        }
+                    }
+                });
+        });
+        if let ReportTarget::Print { .. } = target {
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("Orientation").small().weak());
+                egui::ComboBox::from_id_salt("report-orientation")
+                    .selected_text(match page.orientation {
+                        Orientation::Portrait => "Portrait",
+                        Orientation::Landscape => "Landscape",
+                    })
+                    .show_ui(ui, |ui| {
+                        for (orientation, name) in [
+                            (Orientation::Portrait, "Portrait"),
+                            (Orientation::Landscape, "Landscape"),
+                        ] {
+                            if ui
+                                .selectable_label(page.orientation == orientation, name)
+                                .clicked()
+                            {
+                                page.orientation = orientation;
+                                page_changed = true;
+                            }
+                        }
+                    });
+            });
+            if let PageSize::Custom { width, height } = page.size {
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new("W H").small().weak());
+                    let mut w = width as f32;
+                    let mut h = height as f32;
+                    if ui
+                        .add(egui::DragValue::new(&mut w).range(200.0..=4000.0))
+                        .changed()
+                    {
+                        page.size = PageSize::Custom {
+                            width: w as f64,
+                            height,
+                        };
+                        page_changed = true;
+                    }
+                    if ui
+                        .add(egui::DragValue::new(&mut h).range(200.0..=4000.0))
+                        .changed()
+                    {
+                        page.size = PageSize::Custom {
+                            width,
+                            height: h as f64,
+                        };
+                        page_changed = true;
+                    }
+                });
+            }
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("Margins").small().weak());
+                let mut m = page.margins;
+                for (label, value) in [
+                    ("T", &mut m.top),
+                    ("R", &mut m.right),
+                    ("B", &mut m.bottom),
+                    ("L", &mut m.left),
+                ] {
+                    ui.label(egui::RichText::new(label).small().weak());
+                    if ui
+                        .add(egui::DragValue::new(value).range(0.0..=200.0))
+                        .changed()
+                    {
+                        page_changed = true;
+                    }
+                }
+                if page_changed {
+                    page.margins = m;
+                }
+            });
+        }
+        if page_changed && !matches!(target, ReportTarget::Screen) {
+            self.session
+                .set_report_target(active, ReportTarget::Print { page });
+        }
+
         let theme = self
             .session
             .active_report_doc()
@@ -1491,8 +1788,13 @@ impl SlickBiApp {
             .map(|(i, w)| (i, w.name.clone()))
             .collect();
         for (index, name) in worksheets {
-            if ui.button(format!("＋ {name}")).clicked() {
-                let id = self.session.workbook().worksheets[index].id.clone();
+            let id = self.session.workbook().worksheets[index].id.clone();
+            let source = ui.dnd_drag_source(
+                egui::Id::unique(("report-worksheet", index)),
+                id.clone(),
+                |ui| ui.button(format!("＋ {name}")),
+            );
+            if source.inner.clicked() {
                 self.session.add_chart_to_report(&id);
             }
         }
@@ -1544,6 +1846,14 @@ impl SlickBiApp {
                     .unwrap_or_default();
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new(format!("Chart · {name}")).small());
+                    if ui
+                        .small_button("Edit chart")
+                        .on_hover_text("Open the worksheet fields in Charts mode")
+                        .clicked()
+                        && self.session.activate_worksheet(&worksheet)
+                    {
+                        self.mode = Mode::Charts;
+                    }
                     self.element_buttons(ui, index, &mut action);
                 });
                 let mut buffer = title;
@@ -1594,6 +1904,16 @@ impl SlickBiApp {
                 ElementAction::Reorder(index, delta) => {
                     self.session.reorder_element(report, index, delta);
                 }
+                ElementAction::Front(index) => {
+                    let last = self.session.reports()[report]
+                        .elements
+                        .len()
+                        .saturating_sub(1);
+                    self.session.reorder_element_to(report, index, last);
+                }
+                ElementAction::Back(index) => {
+                    self.session.reorder_element_to(report, index, 0);
+                }
                 ElementAction::Move(index, dx, dy) => {
                     self.session.move_element(report, index, dx, dy);
                 }
@@ -1619,6 +1939,16 @@ impl SlickBiApp {
             .clicked()
         {
             *action = Some(ElementAction::Reorder(index, 1));
+        }
+        if ui.small_button("⇤").on_hover_text("Send to back").clicked() {
+            *action = Some(ElementAction::Back(index));
+        }
+        if ui
+            .small_button("⇥")
+            .on_hover_text("Bring to front")
+            .clicked()
+        {
+            *action = Some(ElementAction::Front(index));
         }
         if ui
             .small_button("×")
@@ -1717,13 +2047,30 @@ impl SlickBiApp {
                 overrides.padding = Some(padding as f64);
                 changed = true;
             }
+            ui.label(egui::RichText::new("Bg").small().weak());
+            let mut background = overrides.background.clone().unwrap_or_default();
+            if ui
+                .add(
+                    egui::TextEdit::singleline(&mut background)
+                        .hint_text("#ffffff")
+                        .desired_width(90.0),
+                )
+                .changed()
+            {
+                overrides.background = if background.trim().is_empty() {
+                    None
+                } else {
+                    Some(background.trim().to_owned())
+                };
+                changed = true;
+            }
         });
         if changed {
             self.session.set_chart_overrides(report, index, overrides);
         }
     }
 
-    fn report_canvas(&mut self, ui: &mut egui::Ui) {
+    fn report_canvas(&mut self, ui: &mut egui::Ui, fit_window: bool) {
         if self.session.reports().is_empty() {
             ui.centered_and_justified(|ui| {
                 ui.label(
@@ -1764,8 +2111,12 @@ impl SlickBiApp {
             &mut self.session,
             &report,
             report_index,
-            self.dark,
-            true,
+            ReportPaintOptions {
+                dark: self.dark,
+                editing: self.report_mode == ReportMode::Edit,
+                fit_window,
+            },
+            &mut self.report_edit,
         );
         if let Some(index) = actions.remove {
             self.session.remove_report_element(report_index, index);
@@ -2221,6 +2572,48 @@ impl SlickBiApp {
                     self.start_error = Some(format!("Could not open the example: {error}"))
                 }
             }
+        }
+    }
+
+    fn report_text_window(&mut self, ctx: &egui::Context) {
+        let Some((index, mut buffer)) = self.report_edit.text_edit.clone() else {
+            return;
+        };
+        let mut open = true;
+        let mut save = false;
+        egui::Window::new("Edit report text")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(true)
+            .default_width(520.0)
+            .show(ctx, |ui| {
+                ui.label(
+                    egui::RichText::new("Markdown is supported; use # for a section heading.")
+                        .small()
+                        .weak(),
+                );
+                ui.add(
+                    egui::TextEdit::multiline(&mut buffer)
+                        .desired_rows(10)
+                        .desired_width(f32::INFINITY),
+                );
+                ui.horizontal(|ui| {
+                    if ui.button("Save").clicked() {
+                        save = true;
+                    }
+                    if ui.button("Cancel").clicked() {
+                        self.report_edit.text_edit = None;
+                    }
+                });
+            });
+        if save {
+            let report = self.session.active_report();
+            self.session.set_text_element(report, index, &buffer);
+            self.report_edit.text_edit = None;
+            open = false;
+        }
+        if !open {
+            self.report_edit.text_edit = None;
         }
     }
 
@@ -2760,6 +3153,11 @@ impl eframe::App for SlickBiApp {
             self.open_path(path);
         }
 
+        if self.report_fullscreen && self.mode == Mode::Reports {
+            self.fullscreen_reports_ui(ui);
+            return;
+        }
+
         if self.show_start {
             self.start_screen(ui);
             self.sheet_window(ui.ctx());
@@ -2812,7 +3210,15 @@ impl eframe::App for SlickBiApp {
         self.settings_window(ui.ctx());
         self.known_issues_window(ui.ctx());
         self.description_window(ui.ctx());
+        self.report_text_window(ui.ctx());
     }
+}
+
+#[derive(Clone, Copy)]
+struct ReportPaintOptions {
+    dark: bool,
+    editing: bool,
+    fit_window: bool,
 }
 
 /// What a report canvas interaction asked the app to do.
@@ -2830,24 +3236,56 @@ fn paint_report_document(
     session: &mut Session,
     report: &slickbi_spec::Report,
     report_index: usize,
-    dark: bool,
-    editing: bool,
+    options: ReportPaintOptions,
+    edit: &mut ReportEditState,
 ) -> ReportActions {
     /// Space reserved above an element's chart for its title, in points.
     const TITLE_BAND: f32 = 22.0;
+    let dark = options.dark;
+    let editing = options.editing;
+    let fit_window = options.fit_window;
 
     let mut remove: Option<usize> = None;
     let mut jump: Option<slickbi_spec::WorksheetId> = None;
 
     let available = ui.available_size();
-    let scale =
-        slickbi_app::report_display_scale(report.canvas.width, f64::from(available.x)) as f32;
+    let scale = if fit_window {
+        (available.x / report.canvas.width as f32)
+            .min(available.y / report.canvas.height as f32)
+            .clamp(0.2, 1.4)
+    } else {
+        slickbi_app::report_display_scale(report.canvas.width, f64::from(available.x)) as f32
+    };
     let size = egui::vec2(
         report.canvas.width as f32 * scale,
         report.canvas.height as f32 * scale,
     );
-    let (canvas_rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let (canvas_rect, canvas_response) =
+        ui.allocate_exact_size(size, egui::Sense::click_and_drag());
     let painter = ui.painter_at(canvas_rect);
+    if editing {
+        if let Some(worksheet) = canvas_response.dnd_release_payload::<slickbi_spec::WorksheetId>()
+        {
+            if let Some(pointer) = canvas_response.interact_pointer_pos() {
+                let local = egui::vec2(
+                    (pointer.x - canvas_rect.min.x) / scale,
+                    (pointer.y - canvas_rect.min.y) / scale,
+                );
+                let frame = slickbi_spec::Rect {
+                    x: f64::from((local.x - 200.0).max(0.0)),
+                    y: f64::from((local.y - 120.0).max(0.0)),
+                    width: 400.0,
+                    height: 240.0,
+                };
+                if let Some(index) = session.add_chart_to_report_at(report_index, &worksheet, frame)
+                {
+                    edit.selected = Some(index);
+                }
+            }
+        } else if canvas_response.clicked() {
+            edit.selected = None;
+        }
+    }
 
     let (background, ink, report_dark) = theme_colors(report.theme.as_deref(), dark);
     painter.rect_filled(canvas_rect, 8.0, background);
@@ -2863,19 +3301,69 @@ fn paint_report_document(
             egui::vec2(frame.width as f32, frame.height as f32).max(egui::vec2(40.0, 30.0)),
         );
 
+        let response = ui
+            .interact(
+                rect,
+                egui::Id::unique(("report-element", element.id.as_str())),
+                if editing {
+                    egui::Sense::click_and_drag()
+                } else {
+                    egui::Sense::click()
+                },
+            )
+            .on_hover_text(if editing {
+                "Drag to move; use the handles to resize"
+            } else {
+                "Click a mark to filter the report; click the title to open the worksheet"
+            });
+
+        if editing {
+            if response.clicked() {
+                edit.selected = Some(index);
+            }
+            if response.double_clicked()
+                && let slickbi_spec::ElementKind::Text { text } = &element.kind
+            {
+                edit.text_edit = Some((index, text.markdown.clone()));
+            }
+            if response.drag_started()
+                && let Some(pointer) = response.interact_pointer_pos()
+            {
+                edit.selected = Some(index);
+                edit.drag = Some(ElementDrag {
+                    index,
+                    origin: pointer,
+                    frame: session
+                        .element_frame(report_index, index)
+                        .unwrap_or(element.frame),
+                    handle: None,
+                });
+            }
+            if let Some(drag) = edit.drag
+                && drag.index == index
+                && drag.handle.is_none()
+                && response.dragged()
+                && let Some(pointer) = response.interact_pointer_pos()
+            {
+                let candidate = slickbi_spec::Rect {
+                    x: drag.frame.x + f64::from((pointer.x - drag.origin.x) / scale),
+                    y: drag.frame.y + f64::from((pointer.y - drag.origin.y) / scale),
+                    width: drag.frame.width,
+                    height: drag.frame.height,
+                };
+                let snap = !ui.input(|input| input.modifiers.alt);
+                let (frame, guides) = snap_report_frame(candidate, report, index, snap);
+                session.set_element_frame(report_index, index, frame);
+                edit.guides = guides;
+            }
+            if response.drag_stopped() {
+                edit.drag = None;
+                edit.guides.clear();
+            }
+        }
+
         match &element.kind {
             slickbi_spec::ElementKind::Chart { chart } => {
-                // A click on a mark cross-filters the report; a click on the title band opens
-                // the source worksheet (T06). The plot is always the part below the title.
-                let response = ui
-                    .interact(
-                        rect,
-                        egui::Id::unique(("report-element", element.id.as_str())),
-                        egui::Sense::click(),
-                    )
-                    .on_hover_text(
-                        "Click a mark to filter the report; click the title to open the worksheet",
-                    );
                 // The element title: the override, else the worksheet name, unless hidden.
                 let show_title = chart.overrides.show_title.unwrap_or(true);
                 let mut chart_rect = rect;
@@ -2906,6 +3394,11 @@ fn paint_report_document(
                 if padding > 0.0 {
                     chart_rect = chart_rect.shrink(padding);
                 }
+                let chart_background = chart
+                    .overrides
+                    .background
+                    .as_deref()
+                    .and_then(|background| egui::Color32::from_hex(background).ok());
                 let options = slickbi_scene::SceneOptions {
                     show_axes: chart.overrides.show_axes.unwrap_or(true),
                     show_legend: chart.overrides.show_legend.unwrap_or(true),
@@ -2937,8 +3430,16 @@ fn paint_report_document(
                 };
                 match session.scene_for_element(report_index, index, scaled, options) {
                     Ok(Some(scene)) => {
-                        draw_scene_in(ui, &scene, chart_rect, report_dark, scene_scale);
-                        if response.clicked()
+                        draw_scene_in(
+                            ui,
+                            &scene,
+                            chart_rect,
+                            report_dark,
+                            scene_scale,
+                            chart_background,
+                        );
+                        if !editing
+                            && response.clicked()
                             && let Some(pointer) = response.interact_pointer_pos()
                         {
                             if pointer.y < chart_rect.min.y {
@@ -3002,10 +3503,154 @@ fn paint_report_document(
             {
                 remove = Some(index);
             }
+
+            if edit.selected == Some(index) {
+                painter.rect_stroke(
+                    rect,
+                    2.0,
+                    egui::Stroke::new(1.5, egui::Color32::from_rgb(0x0B, 0x6E, 0x99)),
+                    egui::StrokeKind::Inside,
+                );
+                let handles = [
+                    (ResizeHandle::Left, rect.left_center()),
+                    (ResizeHandle::Right, rect.right_center()),
+                    (ResizeHandle::Top, rect.center_top()),
+                    (ResizeHandle::Bottom, rect.center_bottom()),
+                    (ResizeHandle::TopLeft, rect.left_top()),
+                    (ResizeHandle::TopRight, rect.right_top()),
+                    (ResizeHandle::BottomLeft, rect.left_bottom()),
+                    (ResizeHandle::BottomRight, rect.right_bottom()),
+                ];
+                for (handle, center) in handles {
+                    let handle_rect = egui::Rect::from_center_size(center, egui::vec2(8.0, 8.0));
+                    painter.rect_filled(
+                        handle_rect,
+                        1.0,
+                        egui::Color32::from_rgb(0x0B, 0x6E, 0x99),
+                    );
+                    let handle_response = ui.interact(
+                        handle_rect,
+                        egui::Id::unique(("report-handle", index, handle as u8)),
+                        egui::Sense::drag(),
+                    );
+                    if handle_response.drag_started()
+                        && let Some(pointer) = handle_response.interact_pointer_pos()
+                    {
+                        edit.selected = Some(index);
+                        edit.drag = Some(ElementDrag {
+                            index,
+                            origin: pointer,
+                            frame: session
+                                .element_frame(report_index, index)
+                                .unwrap_or(element.frame),
+                            handle: Some(handle),
+                        });
+                    }
+                    if let Some(drag) = edit.drag
+                        && drag.index == index
+                        && drag.handle == Some(handle)
+                        && handle_response.dragged()
+                        && let Some(pointer) = handle_response.interact_pointer_pos()
+                    {
+                        let dx = f64::from((pointer.x - drag.origin.x) / scale);
+                        let dy = f64::from((pointer.y - drag.origin.y) / scale);
+                        let candidate = resized_frame(drag.frame, handle, dx, dy);
+                        let alt = ui.input(|input| input.modifiers.alt);
+                        let candidate = if alt {
+                            candidate
+                        } else {
+                            slickbi_spec::Rect {
+                                width: (candidate.width / 8.0).round() * 8.0,
+                                height: (candidate.height / 8.0).round() * 8.0,
+                                ..candidate
+                            }
+                        };
+                        session.set_element_frame(report_index, index, candidate);
+                    }
+                    if handle_response.drag_stopped() {
+                        edit.drag = None;
+                        edit.guides.clear();
+                    }
+                }
+            }
         }
     }
 
+    if editing && !edit.guides.is_empty() {
+        for (vertical, position) in &edit.guides {
+            let position = *position as f32 * scale;
+            if *vertical {
+                painter.line_segment(
+                    [
+                        egui::pos2(canvas_rect.min.x + position, canvas_rect.min.y),
+                        egui::pos2(canvas_rect.min.x + position, canvas_rect.max.y),
+                    ],
+                    egui::Stroke::new(1.0, egui::Color32::from_rgb(0x0B, 0x6E, 0x99)),
+                );
+            } else {
+                painter.line_segment(
+                    [
+                        egui::pos2(canvas_rect.min.x, canvas_rect.min.y + position),
+                        egui::pos2(canvas_rect.max.x, canvas_rect.min.y + position),
+                    ],
+                    egui::Stroke::new(1.0, egui::Color32::from_rgb(0x0B, 0x6E, 0x99)),
+                );
+            }
+        }
+        edit.guides.clear();
+    }
+
     ReportActions { remove, jump }
+}
+
+fn resized_frame(
+    frame: slickbi_spec::Rect,
+    handle: ResizeHandle,
+    dx: f64,
+    dy: f64,
+) -> slickbi_spec::Rect {
+    let mut x = frame.x;
+    let mut y = frame.y;
+    let mut width = frame.width;
+    let mut height = frame.height;
+    match handle {
+        ResizeHandle::Left => {
+            x += dx;
+            width -= dx;
+        }
+        ResizeHandle::Right => width += dx,
+        ResizeHandle::Top => {
+            y += dy;
+            height -= dy;
+        }
+        ResizeHandle::Bottom => height += dy,
+        ResizeHandle::TopLeft => {
+            x += dx;
+            y += dy;
+            width -= dx;
+            height -= dy;
+        }
+        ResizeHandle::TopRight => {
+            y += dy;
+            width += dx;
+            height -= dy;
+        }
+        ResizeHandle::BottomLeft => {
+            x += dx;
+            width -= dx;
+            height += dy;
+        }
+        ResizeHandle::BottomRight => {
+            width += dx;
+            height += dy;
+        }
+    }
+    slickbi_spec::Rect {
+        x,
+        y,
+        width,
+        height,
+    }
 }
 
 fn install_fonts(ctx: &egui::Context) {
@@ -3020,6 +3665,92 @@ fn install_fonts(ctx: &egui::Context) {
         family.insert(0, "inter".to_owned());
     }
     ctx.set_fonts(fonts);
+}
+
+/// Snaps a moving frame to the 8-pt grid, the canvas centre and other element edges/centres.
+/// Returns the snapped frame and the guide lines to paint, in report points.
+fn snap_report_frame(
+    frame: slickbi_spec::Rect,
+    report: &slickbi_spec::Report,
+    moving: usize,
+    enabled: bool,
+) -> (slickbi_spec::Rect, Vec<(bool, f64)>) {
+    if !enabled {
+        return (frame, Vec::new());
+    }
+    let tolerance = 6.0;
+    let grid = 8.0;
+    let mut x = (frame.x / grid).round() * grid;
+    let mut y = (frame.y / grid).round() * grid;
+    let mut guides = Vec::new();
+
+    let mut x_targets = vec![report.canvas.width / 2.0];
+    let mut y_targets = vec![report.canvas.height / 2.0];
+    for (index, element) in report.elements.iter().enumerate() {
+        if index == moving {
+            continue;
+        }
+        x_targets.extend([
+            element.frame.x,
+            element.frame.x + element.frame.width / 2.0,
+            element.frame.x + element.frame.width,
+        ]);
+        y_targets.extend([
+            element.frame.y,
+            element.frame.y + element.frame.height / 2.0,
+            element.frame.y + element.frame.height,
+        ]);
+    }
+
+    let mut best_x: Option<(f64, f64)> = None;
+    for target in x_targets {
+        for edge in [x, x + frame.width / 2.0, x + frame.width] {
+            let delta = target - edge;
+            if delta.abs() <= tolerance && best_x.is_none_or(|(best, _)| delta.abs() < best.abs()) {
+                best_x = Some((delta, target));
+            }
+        }
+    }
+    if let Some((delta, target)) = best_x {
+        x += delta;
+        guides.push((true, target));
+    }
+    let mut best_y: Option<(f64, f64)> = None;
+    for target in y_targets {
+        for edge in [y, y + frame.height / 2.0, y + frame.height] {
+            let delta = target - edge;
+            if delta.abs() <= tolerance && best_y.is_none_or(|(best, _)| delta.abs() < best.abs()) {
+                best_y = Some((delta, target));
+            }
+        }
+    }
+    if let Some((delta, target)) = best_y {
+        y += delta;
+        guides.push((false, target));
+    }
+    (
+        slickbi_spec::Rect {
+            x,
+            y,
+            width: frame.width,
+            height: frame.height,
+        },
+        guides,
+    )
+}
+
+fn custom_page_size(page: PageSetup) -> (f64, f64) {
+    let (width, height) = match page.size {
+        PageSize::A4 => (595.0, 842.0),
+        PageSize::Letter => (612.0, 792.0),
+        PageSize::Legal => (612.0, 1008.0),
+        PageSize::Custom { width, height } => (width, height),
+    };
+    if matches!(page.orientation, Orientation::Landscape) {
+        (height, width)
+    } else {
+        (width, height)
+    }
 }
 
 fn theme_preference(appearance: Appearance) -> egui::ThemePreference {
@@ -3410,10 +4141,16 @@ fn chart_theme(dark: bool) -> ChartTheme {
     }
 }
 
-fn draw_scene(ui: &mut egui::Ui, scene: &Scene, dark: bool, scene_scale: f32) {
+fn draw_scene(
+    ui: &mut egui::Ui,
+    scene: &Scene,
+    dark: bool,
+    scene_scale: f32,
+    background: Option<egui::Color32>,
+) {
     let size = egui::vec2(scene.width, scene.height);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
-    draw_scene_in(ui, scene, rect, dark, scene_scale);
+    draw_scene_in(ui, scene, rect, dark, scene_scale, background);
 
     if let Some(pointer) = response.hover_pos() {
         let local = pointer - rect.min;
@@ -3427,10 +4164,17 @@ fn draw_scene(ui: &mut egui::Ui, scene: &Scene, dark: bool, scene_scale: f32) {
     }
 }
 
-fn draw_scene_in(ui: &mut egui::Ui, scene: &Scene, rect: egui::Rect, dark: bool, scene_scale: f32) {
+fn draw_scene_in(
+    ui: &mut egui::Ui,
+    scene: &Scene,
+    rect: egui::Rect,
+    dark: bool,
+    scene_scale: f32,
+    background: Option<egui::Color32>,
+) {
     let theme = chart_theme(dark);
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 0.0, theme.background);
+    painter.rect_filled(rect, 0.0, background.unwrap_or(theme.background));
 
     let plot = egui::Rect::from_min_size(
         rect.min + egui::vec2(scene.plot.x * scene_scale, scene.plot.y * scene_scale),
@@ -3778,13 +4522,80 @@ fn to_color(color: [f32; 4]) -> egui::Color32 {
 #[cfg(test)]
 mod tests {
     use super::{
-        Appearance, chart_theme, expression_has_division, install_fonts, install_style,
-        paint_report_document, resolve_dark, scene_color, theme_colors,
+        Appearance, ReportEditState, ReportMode, ReportPaintOptions, ResizeHandle, chart_theme,
+        expression_has_division, install_fonts, install_style, paint_report_document,
+        resized_frame, resolve_dark, scene_color, theme_colors,
     };
     use eframe::egui;
-    use egui_kittest::Harness;
+    use egui_kittest::{Harness, kittest::Queryable};
     use image::RgbaImage;
     use slickbi_examples::{ExampleId, Scale};
+
+    #[test]
+    fn resize_handles_change_the_expected_edges() {
+        let frame = slickbi_spec::Rect {
+            x: 100.0,
+            y: 100.0,
+            width: 200.0,
+            height: 100.0,
+        };
+        let right = resized_frame(frame, ResizeHandle::Right, 40.0, 0.0);
+        assert_eq!((right.x, right.width), (100.0, 240.0));
+        let left = resized_frame(frame, ResizeHandle::Left, -20.0, 0.0);
+        assert_eq!((left.x, left.width), (80.0, 220.0));
+        let top_left = resized_frame(frame, ResizeHandle::TopLeft, -10.0, -15.0);
+        assert_eq!(
+            (top_left.x, top_left.y, top_left.width, top_left.height),
+            (90.0, 85.0, 210.0, 115.0)
+        );
+    }
+
+    fn remove_button_count(editing: bool) -> usize {
+        let mut session = slickbi_app::Session::new();
+        session
+            .load_example(ExampleId::Ds03, Scale::Test)
+            .expect("example loads");
+        let report = session
+            .active_report_doc()
+            .cloned()
+            .expect("the example has a report");
+        let width = report.canvas.width as f32;
+        let height = report.canvas.height as f32;
+        let mut state = ReportEditState::default();
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(width, height))
+            .with_context_setup(|ctx| {
+                install_fonts(ctx);
+                install_style(ctx, false);
+            })
+            .build_ui(move |ui| {
+                let _ = paint_report_document(
+                    ui,
+                    &mut session,
+                    &report,
+                    0,
+                    ReportPaintOptions {
+                        dark: false,
+                        editing,
+                        fit_window: false,
+                    },
+                    &mut state,
+                );
+            });
+        harness.run();
+        harness.query_all_by_label("×").count()
+    }
+
+    #[test]
+    fn present_mode_hides_report_editor_buttons() {
+        assert_eq!(remove_button_count(false), 0);
+        assert!(remove_button_count(true) > 0);
+    }
+
+    #[test]
+    fn reports_default_to_present_mode() {
+        assert_eq!(ReportMode::default(), ReportMode::Present);
+    }
 
     #[test]
     fn division_is_detected_outside_text_and_field_names() {
@@ -3931,7 +4742,18 @@ mod tests {
             })
             .wgpu()
             .build_ui(move |ui| {
-                let _ = paint_report_document(ui, &mut session, &report, 0, false, false);
+                let _ = paint_report_document(
+                    ui,
+                    &mut session,
+                    &report,
+                    0,
+                    ReportPaintOptions {
+                        dark: false,
+                        editing: false,
+                        fit_window: false,
+                    },
+                    &mut ReportEditState::default(),
+                );
             });
         harness.run();
         let rendered = harness.render().expect("the app canvas renders");

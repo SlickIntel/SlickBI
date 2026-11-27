@@ -40,7 +40,8 @@ file. Recent workbooks are remembered.
   reports follow it. A report can still choose Auto, Light, Slate or Warm.
 - Bar, line, area, point, pie, donut, heatmap, KPI, table; continuous date axes.
 - Calculations, aggregations, parameters, filters, sorts, limits and report cross-filtering.
-- Reports with titles, text, themes and per-element overrides; CSV/Parquet/PNG export.
+- Reports with Present and Edit modes, paper sizes, drag-and-drop placement and resizing,
+  per-element overrides, full-screen presentation, and CSV/Parquet/PNG export.
 - Database live mode with a snapshot option; the read-only Postgres path is measured.
 - Start screen, recent workbooks, diagnostics and a log.
 

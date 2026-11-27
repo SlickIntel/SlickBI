@@ -1738,6 +1738,99 @@ impl Session {
         }
     }
 
+    /// The report target (screen or print) and its page setup.
+    pub fn report_target(&self, index: usize) -> Option<slickbi_spec::ReportTarget> {
+        self.workbook.reports.get(index).map(|report| report.target)
+    }
+
+    /// Changes a report between screen and paper, updating its canvas to the page size.
+    pub fn set_report_target(&mut self, index: usize, target: slickbi_spec::ReportTarget) {
+        let Some(report) = self.workbook.reports.get_mut(index) else {
+            return;
+        };
+        report.canvas = match target {
+            slickbi_spec::ReportTarget::Screen => slickbi_spec::Canvas::standard(),
+            slickbi_spec::ReportTarget::Print { page } => report_canvas_for_page(page),
+        };
+        report.target = target;
+        for element in &mut report.elements {
+            element.frame = clamp_frame(element.frame, report.canvas);
+        }
+    }
+
+    /// The frame of one report element.
+    pub fn element_frame(&self, report: usize, index: usize) -> Option<slickbi_spec::Rect> {
+        self.workbook
+            .reports
+            .get(report)?
+            .elements
+            .get(index)
+            .map(|element| element.frame)
+    }
+
+    /// Sets a report element's frame, clamped to the canvas and minimum size.
+    pub fn set_element_frame(
+        &mut self,
+        report: usize,
+        index: usize,
+        frame: slickbi_spec::Rect,
+    ) -> Option<slickbi_spec::Rect> {
+        let report = self.workbook.reports.get_mut(report)?;
+        let canvas = report.canvas;
+        let element = report.elements.get_mut(index)?;
+        let frame = clamp_frame(frame, canvas);
+        element.frame = frame;
+        Some(frame)
+    }
+
+    /// Places a chart at a specific point in a report.
+    pub fn add_chart_to_report_at(
+        &mut self,
+        report_index: usize,
+        worksheet: &WorksheetId,
+        frame: slickbi_spec::Rect,
+    ) -> Option<usize> {
+        let report = self.workbook.reports.get_mut(report_index)?;
+        let frame = clamp_frame(frame, report.canvas);
+        let id = Session::unique_element_id(report);
+        report.elements.push(slickbi_spec::Element {
+            id,
+            frame,
+            kind: slickbi_spec::ElementKind::Chart {
+                chart: slickbi_spec::ChartElement {
+                    worksheet: worksheet.clone(),
+                    title: None,
+                    overrides: Default::default(),
+                },
+            },
+        });
+        Some(report.elements.len() - 1)
+    }
+
+    /// Places a text block at a specific point in a report.
+    pub fn add_text_to_report_at(
+        &mut self,
+        report_index: usize,
+        markdown: &str,
+        frame: slickbi_spec::Rect,
+    ) -> Option<usize> {
+        let report = self.workbook.reports.get_mut(report_index)?;
+        let frame = clamp_frame(frame, report.canvas);
+        let id = Session::unique_element_id(report);
+        report.elements.push(slickbi_spec::Element {
+            id,
+            frame,
+            kind: slickbi_spec::ElementKind::Text {
+                text: slickbi_spec::TextElement {
+                    markdown: markdown.to_owned(),
+                    align: Default::default(),
+                    style: None,
+                },
+            },
+        });
+        Some(report.elements.len() - 1)
+    }
+
     /// Makes the given report active.
     pub fn set_active_report(&mut self, index: usize) {
         if index < self.workbook.reports.len() {
@@ -1795,6 +1888,19 @@ impl Session {
         if target != index && index < report.elements.len() {
             report.elements.swap(index, target);
         }
+    }
+
+    /// Moves an element to an explicit draw-order position.
+    pub fn reorder_element_to(&mut self, report: usize, index: usize, target: usize) {
+        let Some(report) = self.workbook.reports.get_mut(report) else {
+            return;
+        };
+        if index >= report.elements.len() {
+            return;
+        }
+        let element = report.elements.remove(index);
+        let target = target.min(report.elements.len());
+        report.elements.insert(target, element);
     }
 
     /// Replaces the markdown of a text element in a report.
@@ -2718,6 +2824,36 @@ pub fn scaled_frame(frame: &slickbi_spec::Rect, scale: f64) -> slickbi_spec::Rec
         y: frame.y * scale,
         width: frame.width * scale,
         height: frame.height * scale,
+    }
+}
+
+/// The drawing surface for a paper page, in points.
+pub fn report_canvas_for_page(page: slickbi_spec::PageSetup) -> slickbi_spec::Canvas {
+    let (mut width, mut height) = match page.size {
+        slickbi_spec::PageSize::A4 => (595.0, 842.0),
+        slickbi_spec::PageSize::Letter => (612.0, 792.0),
+        slickbi_spec::PageSize::Legal => (612.0, 1008.0),
+        slickbi_spec::PageSize::Custom { width, height } => (width, height),
+    };
+    if matches!(page.orientation, slickbi_spec::Orientation::Landscape) {
+        std::mem::swap(&mut width, &mut height);
+    }
+    slickbi_spec::Canvas { width, height }
+}
+
+/// Keeps an element frame inside the canvas and above the minimum size.
+fn clamp_frame(frame: slickbi_spec::Rect, canvas: slickbi_spec::Canvas) -> slickbi_spec::Rect {
+    let width = frame
+        .width
+        .clamp(MIN_ELEMENT_WIDTH, canvas.width.max(MIN_ELEMENT_WIDTH));
+    let height = frame
+        .height
+        .clamp(MIN_ELEMENT_HEIGHT, canvas.height.max(MIN_ELEMENT_HEIGHT));
+    slickbi_spec::Rect {
+        x: frame.x.clamp(0.0, (canvas.width - width).max(0.0)),
+        y: frame.y.clamp(0.0, (canvas.height - height).max(0.0)),
+        width,
+        height,
     }
 }
 
@@ -4174,6 +4310,45 @@ mod tests {
         session.set_field_type(&amount, DataType::Text);
         assert_eq!(session.field_type(&amount), Some(DataType::Text));
         std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
+    fn report_paper_target_sets_the_canvas_and_clamps_elements() {
+        let mut session = Session::new();
+        session.add_report("Paper");
+        let report = session.active_report();
+        session.set_report_target(
+            report,
+            slickbi_spec::ReportTarget::Print {
+                page: slickbi_spec::PageSetup {
+                    size: slickbi_spec::PageSize::A4,
+                    orientation: slickbi_spec::Orientation::Portrait,
+                    margins: slickbi_spec::Margins::inch(),
+                },
+            },
+        );
+        let canvas = session.reports()[report].canvas;
+        assert_eq!((canvas.width, canvas.height), (595.0, 842.0));
+        session.add_text_to_report_at(
+            report,
+            "far right",
+            slickbi_spec::Rect {
+                x: 580.0,
+                y: 800.0,
+                width: 400.0,
+                height: 100.0,
+            },
+        );
+        let frame = session.element_frame(report, 0).expect("element");
+        assert!(frame.x <= 195.0);
+        assert!(frame.y <= 742.0);
+
+        let landscape = report_canvas_for_page(slickbi_spec::PageSetup {
+            size: slickbi_spec::PageSize::A4,
+            orientation: slickbi_spec::Orientation::Landscape,
+            margins: slickbi_spec::Margins::inch(),
+        });
+        assert_eq!((landscape.width, landscape.height), (842.0, 595.0));
     }
 
     #[test]
