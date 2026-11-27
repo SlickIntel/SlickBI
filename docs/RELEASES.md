@@ -90,8 +90,9 @@ merged to `main` and tagged there. Tags are never moved.
 
 **Target external demo:** Friday, 4 December 2026. This is the date the official MVP must be
 ready to show to people outside the author. `0.0.3` is the internal candidate tag; **0.1.0 is
-the first released MVP**. The date does not move the version or the tag unless every exit
-criterion below passes.
+the first released MVP**. The working tree stays pre-0.1.0 until the maintainer tags it. The
+date does not move the version or the tag unless every exit criterion below passes. Only the
+maintainer creates or moves release tags.
 
 **Purpose:** the product exists. Someone who is not the author can use it.
 

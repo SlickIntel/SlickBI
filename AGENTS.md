@@ -177,5 +177,6 @@ it is pushed.
 2. Update versions, changelog and `FEATURES.md` statuses.
 3. Cut `release/<version>` from `dev`, run `cargo xtask ci` and the packaging build.
 4. Install and smoke test on macOS, Windows and Linux. Capture evidence for the release notes.
-5. Merge to `main`, tag, and publish artifacts.
+5. Merge to `main`, tag, and publish artifacts. **The maintainer owns version tags.** Agents
+   never create, move or push a release tag; prepare the release and ask the maintainer to tag.
 6. Merge `main` back into `dev` so the branches never diverge.
