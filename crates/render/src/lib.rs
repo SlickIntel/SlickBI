@@ -207,7 +207,7 @@ pub fn render_report_png(
                 font: &font,
                 scale,
             }
-            .text_block(text, layer.x, content_y, content_height, &ink);
+            .text_block(text, layer.x, content_y, layer.width, content_height, &ink);
         }
 
         if layer.border
@@ -1094,8 +1094,33 @@ impl TextSink<'_> {
         width
     }
 
-    /// Draws markdown lines, stopping at the block's bottom.
-    fn text_block(&mut self, markdown: &str, x: f32, y: f32, height: f32, ink: &[f32; 4]) {
+    /// Measures a line at a font size, in pixels.
+    fn measure(&self, text: &str, size: f32) -> f32 {
+        let px = size * self.scale;
+        let factor = px / self.font.height_unscaled();
+        let mut pen = 0.0f32;
+        let mut previous = None;
+        for character in text.chars() {
+            let id = self.font.glyph_id(character);
+            if let Some(previous) = previous {
+                pen += self.font.kern_unscaled(previous, id) * factor;
+            }
+            pen += self.font.h_advance_unscaled(id) * factor;
+            previous = Some(id);
+        }
+        pen
+    }
+
+    /// Draws markdown lines with word wrapping, stopping at the block's bottom.
+    fn text_block(
+        &mut self,
+        markdown: &str,
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+        ink: &[f32; 4],
+    ) {
         let mut cursor = y;
         let bottom = y + height;
         for line in markdown.lines() {
@@ -1106,17 +1131,54 @@ impl TextSink<'_> {
             } else {
                 (line, 13.0)
             };
-            if !text.is_empty() {
+            if text.is_empty() {
+                cursor += size + 6.0;
+                if cursor > bottom {
+                    break;
+                }
+                continue;
+            }
+
+            let max_width = width * self.scale;
+            let mut current = String::new();
+            for word in text.split(' ') {
+                let candidate = if current.is_empty() {
+                    word.to_owned()
+                } else {
+                    format!("{current} {word}")
+                };
+                if !current.is_empty() && self.measure(&candidate, size) > max_width {
+                    self.text(
+                        &current,
+                        size,
+                        x * self.scale,
+                        cursor * self.scale,
+                        ink,
+                        Anchor::Left,
+                    );
+                    cursor += size + 6.0;
+                    if cursor > bottom {
+                        break;
+                    }
+                    current = word.to_owned();
+                } else {
+                    current = candidate;
+                }
+            }
+            if cursor > bottom {
+                break;
+            }
+            if !current.is_empty() {
                 self.text(
-                    text,
+                    &current,
                     size,
                     x * self.scale,
                     cursor * self.scale,
                     ink,
                     Anchor::Left,
                 );
+                cursor += size + 6.0;
             }
-            cursor += size + 6.0;
             if cursor > bottom {
                 break;
             }
@@ -1400,6 +1462,36 @@ mod tests {
         assert_eq!(svg.matches("<path").count(), 3, "one path per slice");
         assert!(svg.contains("North"));
         assert!(svg.contains("South"));
+    }
+
+    #[test]
+    fn text_block_wraps_inside_its_width() {
+        let mut pixmap = Pixmap::new(160, 100).expect("pixmap");
+        pixmap.fill(tiny_skia::Color::WHITE);
+        let font = FontArc::try_from_slice(include_bytes!("../fonts/Inter-Regular.ttf"))
+            .expect("bundled font");
+        let mut sink = TextSink {
+            pixmap: &mut pixmap,
+            font: &font,
+            scale: 1.0,
+        };
+        sink.text_block(
+            "one two three four five six seven eight nine ten",
+            0.0,
+            0.0,
+            70.0,
+            100.0,
+            &[0.0, 0.0, 0.0, 1.0],
+        );
+        let mut outside = 0;
+        for y in 0..pixmap.height() {
+            for x in 78..pixmap.width() {
+                if pixmap.pixel(x, y).expect("pixel").red() < 250 {
+                    outside += 1;
+                }
+            }
+        }
+        assert_eq!(outside, 0, "wrapped text must not run past its width");
     }
 
     #[test]

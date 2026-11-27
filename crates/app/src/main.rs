@@ -149,6 +149,7 @@ struct SlickBiApp {
     report_mode: ReportMode,
     report_fit_window: bool,
     report_fullscreen: bool,
+    report_zoom: f32,
     report_edit: ReportEditState,
     recent: RecentFiles,
     current_workbook: Option<PathBuf>,
@@ -227,6 +228,7 @@ impl SlickBiApp {
             report_mode: ReportMode::Present,
             report_fit_window: true,
             report_fullscreen: false,
+            report_zoom: 1.0,
             report_edit: ReportEditState::default(),
             recent: RecentFiles::load(),
             current_workbook: None,
@@ -1470,22 +1472,6 @@ impl SlickBiApp {
             .unwrap_or_default();
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new(format!("{name} · Present")).strong());
-            if ui.button("Edit").clicked() {
-                self.report_mode = ReportMode::Edit;
-                self.report_fit_window = true;
-            }
-            if ui
-                .selectable_label(self.report_fit_window, "Fit window")
-                .clicked()
-            {
-                self.report_fit_window = true;
-            }
-            if ui.button("Full screen").clicked() {
-                self.report_fullscreen = true;
-                self.report_fit_window = true;
-                ui.ctx()
-                    .send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
-            }
             if count > 1 {
                 ui.label(
                     egui::RichText::new(format!("{} / {}", active + 1, count))
@@ -1493,16 +1479,41 @@ impl SlickBiApp {
                         .weak(),
                 );
             }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button("Full screen").clicked() {
+                    self.report_fullscreen = true;
+                    self.report_fit_window = true;
+                    ui.ctx()
+                        .send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+                }
+                if ui
+                    .selectable_label(self.report_fit_window, "Fit window")
+                    .clicked()
+                {
+                    self.report_fit_window = true;
+                }
+                if ui.button("Edit").clicked() {
+                    self.report_mode = ReportMode::Edit;
+                    self.report_fit_window = true;
+                }
+                ui.label(egui::RichText::new("Zoom").small().weak());
+                ui.add(
+                    egui::DragValue::new(&mut self.report_zoom)
+                        .range(0.25..=4.0)
+                        .speed(0.05)
+                        .suffix("×"),
+                );
+            });
         });
         ui.separator();
         egui::CentralPanel::default().show(ui, |ui| {
-            if self.report_fit_window {
+            if self.report_fit_window && (self.report_zoom - 1.0).abs() < 0.01 {
                 self.report_canvas(ui, true);
             } else {
-                egui::ScrollArea::vertical()
+                egui::ScrollArea::both()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        self.report_canvas(ui, false);
+                        self.report_canvas(ui, self.report_fit_window);
                     });
             }
         });
@@ -1526,7 +1537,15 @@ impl SlickBiApp {
             }
         }
         egui::CentralPanel::default().show(ui, |ui| {
-            self.report_canvas(ui, true);
+            if (self.report_zoom - 1.0).abs() < 0.01 {
+                self.report_canvas(ui, true);
+            } else {
+                egui::ScrollArea::both()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        self.report_canvas(ui, true);
+                    });
+            }
         });
     }
 
@@ -1545,16 +1564,25 @@ impl SlickBiApp {
 
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("Report · Edit").strong());
-            if ui.button("Present").clicked() {
-                self.report_mode = ReportMode::Present;
-                self.report_fit_window = true;
-                self.report_fullscreen = false;
-            }
             ui.label(
                 egui::RichText::new("Drag charts from the list; use handles to resize.")
                     .small()
                     .weak(),
             );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button("Present").clicked() {
+                    self.report_mode = ReportMode::Present;
+                    self.report_fit_window = true;
+                    self.report_fullscreen = false;
+                }
+                ui.label(egui::RichText::new("Zoom").small().weak());
+                ui.add(
+                    egui::DragValue::new(&mut self.report_zoom)
+                        .range(0.25..=4.0)
+                        .speed(0.05)
+                        .suffix("×"),
+                );
+            });
         });
         ui.separator();
 
@@ -1571,7 +1599,7 @@ impl SlickBiApp {
             // A report is a fixed-size canvas and can be much taller than the window. Keep the
             // canvas at its natural height inside a vertical scroll area instead of letting the
             // bottom elements fall outside the viewport with no way to reach them.
-            egui::ScrollArea::vertical()
+            egui::ScrollArea::both()
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     self.report_canvas(ui, false);
@@ -2115,6 +2143,7 @@ impl SlickBiApp {
                 dark: self.dark,
                 editing: self.report_mode == ReportMode::Edit,
                 fit_window,
+                zoom: self.report_zoom,
             },
             &mut self.report_edit,
         );
@@ -3219,6 +3248,7 @@ struct ReportPaintOptions {
     dark: bool,
     editing: bool,
     fit_window: bool,
+    zoom: f32,
 }
 
 /// What a report canvas interaction asked the app to do.
@@ -3249,19 +3279,25 @@ fn paint_report_document(
     let mut jump: Option<slickbi_spec::WorksheetId> = None;
 
     let available = ui.available_size();
-    let scale = if fit_window {
+    let base_scale = if fit_window {
         (available.x / report.canvas.width as f32)
             .min(available.y / report.canvas.height as f32)
             .clamp(0.2, 1.4)
     } else {
         slickbi_app::report_display_scale(report.canvas.width, f64::from(available.x)) as f32
     };
+    let scale = (base_scale * options.zoom.clamp(0.25, 4.0)).clamp(0.1, 5.6);
     let size = egui::vec2(
         report.canvas.width as f32 * scale,
         report.canvas.height as f32 * scale,
     );
-    let (canvas_rect, canvas_response) =
-        ui.allocate_exact_size(size, egui::Sense::click_and_drag());
+    let (canvas_rect, canvas_response) = ui
+        .horizontal(|ui| {
+            let offset = ((ui.available_width() - size.x) * 0.5).max(0.0);
+            ui.add_space(offset);
+            ui.allocate_exact_size(size, egui::Sense::click_and_drag())
+        })
+        .inner;
     let painter = ui.painter_at(canvas_rect);
     if editing {
         if let Some(worksheet) = canvas_response.dnd_release_payload::<slickbi_spec::WorksheetId>()
@@ -3890,6 +3926,7 @@ fn draw_text_block(
     ink: egui::Color32,
     text_scale: f32,
 ) {
+    let painter = painter.with_clip_rect(rect);
     let mut y = rect.min.y;
     for line in markdown.lines() {
         let (text, size) = if let Some(rest) = line.strip_prefix("# ") {
@@ -3900,15 +3937,18 @@ fn draw_text_block(
             (line, 13.0 * text_scale)
         };
         if !text.is_empty() {
-            painter.text(
-                egui::pos2(rect.min.x, y),
-                egui::Align2::LEFT_TOP,
-                text,
+            let galley = painter.layout(
+                text.to_owned(),
                 egui::FontId::proportional(size),
                 ink,
+                rect.width(),
             );
+            let line_height = galley.size().y;
+            painter.galley(egui::pos2(rect.min.x, y), galley, ink);
+            y += line_height + 6.0 * text_scale;
+        } else {
+            y += size + 6.0 * text_scale;
         }
-        y += size + 6.0 * text_scale;
         if y > rect.max.y {
             break;
         }
@@ -4578,6 +4618,7 @@ mod tests {
                         dark: false,
                         editing,
                         fit_window: false,
+                        zoom: 1.0,
                     },
                     &mut state,
                 );
@@ -4751,6 +4792,7 @@ mod tests {
                         dark: false,
                         editing: false,
                         fit_window: false,
+                        zoom: 1.0,
                     },
                     &mut ReportEditState::default(),
                 );
