@@ -1,12 +1,11 @@
 # WIP.md — Report Present / Edit modes, paper sizes, drag-and-drop and full-screen
 
-Status: planned. This is a build plan for another agent. The format follows `AGENTS.md`: short
+Status: implemented in `a8eb155`. This is the build plan and record. The format follows `AGENTS.md`: short
 authoritative sections, no waffle, concrete acceptance criteria.
 
-Feature IDs: this is the report-builder work tracked in the GitHub Project as item `#1` / `I03`.
-It is **presentation-only**; it must not change what any worksheet measures. The MVP report is a
-tiled grid and free-form layout is explicitly out of the MVP, so this is a post-MVP feature. The
-target release is `0.1.x` (the first released MVP is `0.1.0`); the maintainer owns tags.
+Feature IDs: this is the report-builder work tracked in the GitHub Project as item `#1` / `U19` (formerly `I03`).
+It is **presentation-only**; it must not change what any worksheet measures. The MVP report was a
+tiled grid; this landed as a post-MVP `0.1.x` feature. The maintainer owns tags.
 
 ---
 
