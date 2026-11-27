@@ -8,7 +8,13 @@ not to trust it with the only copy of anything.
 Build the bundle from the repository:
 
 ```sh
-./scripts/package-macos.sh
+./build.sh --install
+```
+
+or, to build without installing:
+
+```sh
+./build.sh
 open dist/SlickBI.app
 ```
 

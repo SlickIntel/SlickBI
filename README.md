@@ -9,7 +9,7 @@ everything to your own disk.
 ## Status
 
 Alpha. The MVP-scope features are implemented and a macOS alpha bundle can be built with
-[`scripts/package-macos.sh`](scripts/package-macos.sh). The MVP target is 0.0.3 — see
+[`build.sh`](build.sh). The first released MVP target is 0.1.0 — see
 [`docs/MVP.md`](docs/MVP.md), [`docs/ALPHA.md`](docs/ALPHA.md) and [`docs/RELEASES.md`](docs/RELEASES.md).
 
 ## What is free
@@ -40,10 +40,12 @@ and published reports. See [`docs/PRODUCT.md`](docs/PRODUCT.md).
 Requires a current stable Rust toolchain and a C++ toolchain for the embedded database engine.
 
 ```
-cargo xtask ci      # format, lint, test, boundary checks
+./build.sh              # full gate, release binary, .app, zip and DMG
+./build.sh --install    # the above, then install to /Applications or ~/Applications and open
 ```
 
-Platform installers are not wired up yet; that lands in 0.0.4.
+`cargo xtask ci` alone runs the format, lint, boundary and test gate. The DMG is built by
+`scripts/package-macos.sh`; `build.sh` runs it after the gate.
 
 ## Licence
 
