@@ -128,6 +128,20 @@ The first command is the fast Test-scale scene suite; the ignored one builds eve
 report at the size the gallery loads. The generator writes `.scz`, CSV and Parquet into `dist/`
 (not committed) and `--full` targets the published row counts.
 
+## Image parity (MVP-18)
+
+`crates/app/src/main.rs` contains the report image-parity test. It renders the same example report
+through the app canvas with `egui_kittest` and through `slickbi-cli::render_report`, at 1400 px and
+900 px wide:
+
+```sh
+cargo test -p slickbi-app --bin slickbi mvp18 -- --nocapture
+```
+
+The comparison allows a per-channel difference of 64/255 and at most 5% differing pixels for
+renderer anti-aliasing. A deliberate 30% colour block fails the test. On failure the app image,
+export image and difference mask are written to `target/image-diff/`.
+
 ## Test data
 
 - Synthetic only: generated CSVs, small Parquet files, a seeded SQLite database.

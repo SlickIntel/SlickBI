@@ -88,8 +88,8 @@ that reproduces the problem is much more useful. The app makes no network reques
 
 ## What “done” means for this alpha
 
-The 52 MVP-scope features are implemented and the test suite is green. Two release-hardening
-checks are still open: a **2-hour intermittent session** (the 20,000-rebuild stress passes at
-+4.56%, and a 120-second session smoke passes at +5.65%; the full 2-hour release run is pending)
-and an automated **on-screen vs export image comparison** (MVP-18). They are called out in
-[`MVP_STATUS.md`](MVP_STATUS.md).
+The 52 MVP-scope features are implemented and the test suite is green. One release-hardening
+check remains open: a **2-hour intermittent session** (the 20,000-rebuild stress passes at
++4.56%, and a 120-second session smoke passes at +5.65%; the full 2-hour release run is pending).
+The on-screen vs export image comparison (MVP-18) is covered by the new image-diff harness.
+It is called out in [`MVP_STATUS.md`](MVP_STATUS.md).

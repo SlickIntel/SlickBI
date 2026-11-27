@@ -520,7 +520,7 @@ acceptance and distribution gaps matter for outside play.
 - MVP-14: a deterministic report reflow test at 1400 and 900 px.
 - MVP-16: a migration fixture for an older workbook.
 - MVP-17: CSV export through DuckDB’s writer so it is byte-identical.
-- MVP-18: an image-diff harness between the app renderer and the CLI report renderer.
+- ~~MVP-18: an image-diff harness between the app renderer and the CLI report renderer.~~ Done.
 - MVP-19: the 20,000-rebuild stress and 2-hour intermittent memory test.
 - The 1M-row 300 ms chart gate, memory <1 GB and binary <120 MB measurements.
 - A ≥20-workbook fixture corpus and the egui UI harness.

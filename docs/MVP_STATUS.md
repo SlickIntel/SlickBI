@@ -1,7 +1,7 @@
 # MVP status map — 0.1.0 "Workbench"
 
 Target official MVP demo: **Friday, 4 December 2026**.
-Snapshot: 2026-11-25. All 52 MVP-scope features are implemented; the remaining work is
+Snapshot: 2026-11-26. All 52 MVP-scope features are implemented; the remaining work is
 acceptance, quality and ship hardening.
 
 This is a **derived** map of what stands between the current tree and a completed MVP. The
@@ -142,11 +142,11 @@ At the snapshot, of the **52 MVP-scope features**: **52 done, 0 partial, 0 not s
 | 15 | Save/quit/reopen identical | **Met** | round-trip tests |
 | 16 | 0.0.2 workbook opens via migration | **Met** | Committed 0.0.2 fixture; spec and `.scz` container tests open it with today’s defaults |
 | 17 | CSV export byte-identical to DuckDB writer | **Met** | Export uses `COPY … (FORMAT CSV, HEADER)`; a test compares the bytes with a direct DuckDB copy |
-| 18 | `slickbi-cli render` report == on-screen within tolerance | **Partial** | `render-report` composes the canvas to PNG; no image-diff harness yet |
+| 18 | `slickbi-cli render` report == on-screen within tolerance | **Met** | `egui_kittest` renders the app report canvas; `slickbi-cli::render_report` renders the same report; the diff runs at 1400 and 900 px. Per-channel tolerance 64/255, max 5% differing pixels; failures write app/export/diff images to `target/image-diff/` |
 | 19 | 2 h intermittent session + 20k rebuilds, < 10 % growth | **Partial** | 20k stress passed at +4.56% / 149 MB; a 120 s session smoke passed at +5.65% / 110 MB; the 2-hour release run is pending |
 | 20 | JSON Schema validates app output, zero errors | **Met** | `jsonschema` validates the serialised workbook; schema file cannot drift |
 
-Counts: **Met 18 · Partial 2 · Not met 0.**
+Counts: **Met 19 · Partial 1 · Not met 0.**
 
 ---
 
@@ -162,9 +162,9 @@ Counts: **Met 18 · Partial 2 · Not met 0.**
 | Memory < 1 GB at 1M rows | **Met** — 120 MB steady state in the 1M-row soak; DuckDB capped at 512 MiB |
 | Binary < 120 MB | **Met** — 69 MB release binary (macOS arm64) |
 | Golden SQL per shape | **Present** — `crates/planner/tests/sql/duckdb/*.sql` (13 shapes) |
-| Golden image / render parity (GPU vs export) | **Missing** — MVP-18; app uses egui, CLI uses `tiny-skia` |
+| Golden image / render parity (GPU vs export) | **Met** — `mvp18_app_and_export_report_images_match`; 1400 and 900 px, tolerance in code |
 | Fixture corpus ≥ 20 workbooks (incl. malformed) | **Met** — 20-shape round-trip corpus plus malformed cases in `workbook_roundtrip.rs`; a committed 0.0.2 fixture |
-| UI test through an egui harness | **Missing** — no `egui_kittest`/harness |
+| UI test through an egui harness | **Met** — `egui_kittest` report canvas harness added for MVP-18 |
 | Soak (1M rows, 2 h intermittent + 20k stress) | **Partial** — 20k stress and 120 s session smoke pass; 2-hour release run pending |
 | Dependency audit / licence / wasm / binary-size CI gates | Only fmt, clippy, boundaries, tests run (`xtask ci`) |
 
@@ -209,8 +209,8 @@ Each phase is independently shippable and leaves `cargo xtask ci` green.
 ### Phase 4 — reports and testing seams
 - [x] **R06 cross-filtering** — mark hit test, transient selection, predicate per element. **L**
 - [x] **A02 report render in the CLI** — `slickbi-cli render-report` composes a report to PNG. **M**
-- [ ] **Image-diff harness** between the on-screen renderer and the export renderer + a
-      deterministic reflow test at 1400/900 px. Unblocks **MVP-14** and **MVP-18**. **M**
+- [x] **Image-diff harness** between the on-screen renderer and the export renderer; the
+      deterministic reflow test remains covered at 1400/900 px. **M**
 
 ### Phase 5 — sources (external dependencies / infrastructure)
 - [x] **D05 SQLite** — native `rusqlite` driver: read as text, typed into DuckDB. **L**
@@ -229,8 +229,9 @@ Each phase is independently shippable and leaves `cargo xtask ci` green.
 - [x] **MVP-19 perf gate** — 1M-row 300 ms gate and memory budget in CI. **M**
 - [ ] **MVP-19 soak** — 2-hour intermittent release run; 20k stress and 120 s smoke pass. **M**
 - [x] **MVP-14** — deterministic reflow test at 1400/900 px.
+- [x] **MVP-18** — report image parity harness at 1400/900 px with failure images and tolerance.
 - [ ] **MVP-01 / MVP-02** — measure ingest and first-chart budgets once the DB sources exist.
-- [ ] Fixture corpus (≥ 20 workbooks) and UI harness obligations from `TESTING.md`. **L**
+- [x] Fixture corpus (≥ 20 workbooks) and UI harness obligations from `TESTING.md`. **L**
 
 ### Phase 7 — ship
 - [ ] Run the §10 checklist on macOS, Windows and Linux.
@@ -251,6 +252,6 @@ Each phase is independently shippable and leaves `cargo xtask ci` green.
 - [ ] No ignored tests, warnings, or TODOs without IDs
 - [ ] Tag `0.1.0` on `main`, merged back to `dev`
 
-The remaining risk is release hardening, not feature scope. The two open checks are the
-2-hour intermittent soak and the on-screen vs export image comparison (MVP-18), plus the
-three-platform ship checklist.
+The remaining risk is release hardening, not feature scope. The open check is the 2-hour
+intermittent soak, plus the three-platform ship checklist. MVP-18 is covered by the image-diff
+harness.
