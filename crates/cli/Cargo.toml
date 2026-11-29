@@ -1,14 +1,10 @@
 [package]
 name = "slickbi-cli"
-description = "SlickBI command line interface (A01)"
+description = "SlickBI command line interface, hosted by the slickbi binary (A01)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish = false
-
-[[bin]]
-name = "slickbi-cli"
-path = "src/main.rs"
 
 [dependencies]
 slickbi-calc.workspace = true

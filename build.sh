@@ -19,8 +19,10 @@ Without flags:
 
 With --install:
   Does the same, then installs SlickBI.app to /Applications when writable, otherwise
-  ~/Applications. Set SLICKBI_INSTALL_DIR to choose another destination. The installed app is
-  opened after the copy.
+  ~/Applications, and links the same binary as the `slickbi` command in /usr/local/bin when
+  writable, otherwise ~/.local/bin. One binary serves the window and the CLI. Set
+  SLICKBI_INSTALL_DIR to choose another app destination and SLICKBI_BIN_DIR to choose another
+  command directory. The installed app is opened after the copy.
 USAGE
 }
 
@@ -62,13 +64,33 @@ if [ "$INSTALL" -eq 1 ]; then
         DEST="$HOME/Applications"
     fi
     mkdir -p "$DEST"
+    DEST="$(cd "$DEST" && pwd)"
     echo "==> 3/3 Installing SlickBI.app to $DEST"
     osascript -e 'tell application "SlickBI" to quit' >/dev/null 2>&1 || true
     sleep 1
     rm -rf "$DEST/SlickBI.app"
     ditto "dist/SlickBI.app" "$DEST/SlickBI.app"
+
+    # The bundle holds one binary; the window and the CLI are the same executable, so the terminal
+    # command is a link to the installed app instead of a second copy that could fall behind.
+    if [ -n "${SLICKBI_BIN_DIR:-}" ]; then
+        BIN="$SLICKBI_BIN_DIR"
+    elif [ -w /usr/local/bin ]; then
+        BIN="/usr/local/bin"
+    else
+        BIN="$HOME/.local/bin"
+    fi
+    mkdir -p "$BIN"
+    BIN="$(cd "$BIN" && pwd)"
+    ln -sfn "$DEST/SlickBI.app/Contents/MacOS/slickbi" "$BIN/slickbi"
+    echo "    Installed the slickbi command at $BIN/slickbi"
+    case ":$PATH:" in
+        *":$BIN:"*) ;;
+        *) echo "    $BIN is not on PATH; add it to run 'slickbi' from a terminal." ;;
+    esac
+
     open "$DEST/SlickBI.app"
     echo "Installed and opened $DEST/SlickBI.app"
 else
-    echo "==> 3/3 Package only; run ./build.sh --install to install and open it"
+    echo "==> 3/3 Package only; run ./build.sh --install to install the app and the slickbi command"
 fi

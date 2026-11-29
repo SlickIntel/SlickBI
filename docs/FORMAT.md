@@ -132,7 +132,7 @@ honest:
 - a representative workbook, serialised by the application, validates against that schema with
   zero errors (MVP-20).
 
-`cargo run -p slickbi-cli -- schema` prints the current schema.
+`cargo run -p slickbi-app -- schema` prints the current schema.
 
 ## Changelog
 

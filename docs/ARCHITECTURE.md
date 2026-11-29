@@ -57,9 +57,9 @@ about pixels; `engine` knows nothing about charts.
 | `slickbi-render-gpu` | wgpu renderer for the scene | scene, wgpu, vello, parley |
 | `slickbi-workbook` | `.scz` IO, migrations, fixture loading | spec |
 | `slickbi-examples` | The fifteen launch datasets, deterministic generators, charts and reports | spec, engine |
-| `slickbi-app` | Shell, panes, interaction, state machines | all of the above except services |
-| `slickbi-cli` | Headless operations over the same core | core crates |
-| `slickbi-mcp` | Local MCP server over stdio | cli, core crates |
+| `slickbi-app` | Shell, panes, interaction, state machines, and the single binary entry point | all of the above except services |
+| `slickbi-cli` | Headless CLI commands and argument dispatch, linked into the `slickbi` binary | core crates |
+| `slickbi-mcp` | Local MCP server over stdio, reached through the `slickbi` binary | cli, core crates |
 | `slickbi-wasm` | Browser entry point | app, core crates, duckdb-wasm |
 | `xtask` | CI and packaging harness | none |
 
@@ -247,11 +247,19 @@ user asked for, and the crash dump they opted into.
 
 - The CLI and the MCP server are thin wrappers over the same core. Neither has behaviour the
   other lacks.
+- They are not separate executables. The `slickbi` binary opens the window with no arguments and
+  runs a CLI command (and, later, `slickbi mcp`) when given one, so an installation has one binary
+  and one version to update. The app bundle therefore contains the CLI, and the installer only
+  links that binary onto `PATH`.
 - The MCP server speaks stdio only, binds nothing, and requires a per-session opt-in.
 - Print export through automation requires a valid Pro entitlement, checked the same way as the
   GUI. Data export through automation is free, as it is in the GUI.
 
 ## Packaging
+
+Every artifact carries one executable, `slickbi`, which serves the window, the CLI and later the
+MCP server. An installer places it once (the macOS alpha puts it inside `SlickBI.app`) and adds the
+terminal name `slickbi` pointing at that same file, so an app update updates the CLI too.
 
 | Platform | Artifact | Signing |
 |---|---|---|

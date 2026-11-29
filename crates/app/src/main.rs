@@ -1,8 +1,9 @@
-//! The SlickBI desktop window.
+//! The SlickBI desktop window and the entry point that also serves the CLI.
 
 #![forbid(unsafe_code)]
 
 use std::path::PathBuf;
+use std::process::ExitCode;
 use std::sync::Arc;
 
 use eframe::egui;
@@ -17,7 +18,25 @@ use slickbi_spec::{
     ParamId, ReportTarget, Role, Scalar,
 };
 
-fn main() -> eframe::Result {
+/// One binary: no arguments opens the window, a command runs the CLI, and MCP will be a command
+/// here too. The installer puts this binary in the app bundle and on `PATH`, so there is one
+/// installation and one version to report.
+fn main() -> ExitCode {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if !slickbi_cli::is_gui_launch(&arguments) {
+        return slickbi_cli::run_main(&arguments);
+    }
+
+    match run_window() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run_window() -> eframe::Result {
     std::panic::set_hook(Box::new(|info| {
         let payload = info.payload();
         let message = payload

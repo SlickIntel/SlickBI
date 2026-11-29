@@ -90,7 +90,7 @@ Each criterion is a test, not a wish. Numbers are asserted exactly.
 | MVP-15 | Workbook saved, app quit, workbook reopened | Identical worksheets, reports, layout, tab order, filters and theme |
 | MVP-16 | A workbook written by 0.0.2 opened in 0.1.0 | It opens through the migration path with identical chart semantics |
 | MVP-17 | Any result exported as CSV | Byte-identical to the same query run through DuckDB's CSV writer, row order included |
-| MVP-18 | `slickbi-cli render` on a report | Produces the same image as the on-screen report within the documented tolerance |
+| MVP-18 | `slickbi render` on a report | Produces the same image as the on-screen report within the documented tolerance |
 | MVP-19 | An intermittent 2-hour session with a 1M-row extract, plus a 20,000-rebuild stress | Resident memory grows less than 10% after warm-up, stays under 1 GB, and no task slows below the interaction target |
 | MVP-20 | The published JSON Schema validated against the app's own output | Zero errors; the schema is generated from the same types that serialize |
 

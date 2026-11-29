@@ -111,9 +111,9 @@ At the snapshot, of the **52 MVP-scope features**: **52 done, 0 partial, 0 not s
 |---|---|---|---|---|
 | X01 | Raw CSV/Parquet export | **Done** | app + CLI; but see MVP-17 (not byte-identical to DuckDB) | — |
 | A01 | CLI validate/compile/query/inspect | **Done** | — | — |
-| A02 | CLI render worksheet **or report** | **Done** | `slickbi-cli render-report` composes chart and text elements via `render_report_png` | — |
+| A02 | CLI render worksheet **or report** | **Done** | `slickbi render-report` composes chart and text elements via `render_report_png` | — |
 | O01 | Published `.scz` specification | **Done** | `docs/FORMAT.md` | — |
-| O02 | Generated JSON Schema, published | **Done** | `docs/workbook.schema.json`, `slickbi-cli schema`, drift + output-validation tests (MVP-20) | — |
+| O02 | Generated JSON Schema, published | **Done** | `docs/workbook.schema.json`, `slickbi schema`, drift + output-validation tests (MVP-20) | — |
 | O04 | Versioning and migration policy | **Done** | Policy in `docs/FORMAT.md`; `from_json_str` migrates through a named seam | — |
 | U07 | Dark and light themes | **Done** | Light/dark switch in the top bar | — |
 | U08 | Onboarding sample workbook | **Done** | Six months of sample sales, two charts (bar and time line) and a report, offered from the Start screen | — |
@@ -142,7 +142,7 @@ At the snapshot, of the **52 MVP-scope features**: **52 done, 0 partial, 0 not s
 | 15 | Save/quit/reopen identical | **Met** | round-trip tests |
 | 16 | 0.0.2 workbook opens via migration | **Met** | Committed 0.0.2 fixture; spec and `.scz` container tests open it with today’s defaults |
 | 17 | CSV export byte-identical to DuckDB writer | **Met** | Export uses `COPY … (FORMAT CSV, HEADER)`; a test compares the bytes with a direct DuckDB copy |
-| 18 | `slickbi-cli render` report == on-screen within tolerance | **Met** | `egui_kittest` renders the app report canvas; `slickbi-cli::render_report` renders the same report; the diff runs at 1400 and 900 px. Per-channel tolerance 64/255, max 5% differing pixels; failures write app/export/diff images to `target/image-diff/` |
+| 18 | `slickbi render` report == on-screen within tolerance | **Met** | `egui_kittest` renders the app report canvas; `slickbi_cli::render_report` renders the same report; the diff runs at 1400 and 900 px. Per-channel tolerance 64/255, max 5% differing pixels; failures write app/export/diff images to `target/image-diff/` |
 | 19 | 2 h intermittent session + 20k rebuilds, < 10 % growth | **Partial** | 20k stress passed at +4.56% / 149 MB; a 120 s session smoke passed at +5.65% / 110 MB; the 2-hour release run is pending |
 | 20 | JSON Schema validates app output, zero errors | **Met** | `jsonschema` validates the serialised workbook; schema file cannot drift |
 
@@ -208,7 +208,7 @@ Each phase is independently shippable and leaves `cargo xtask ci` green.
 
 ### Phase 4 — reports and testing seams
 - [x] **R06 cross-filtering** — mark hit test, transient selection, predicate per element. **L**
-- [x] **A02 report render in the CLI** — `slickbi-cli render-report` composes a report to PNG. **M**
+- [x] **A02 report render in the CLI** — `slickbi render-report` composes a report to PNG. **M**
 - [x] **Image-diff harness** between the on-screen renderer and the export renderer; the
       deterministic reflow test remains covered at 1400/900 px. **M**
 

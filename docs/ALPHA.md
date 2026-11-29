@@ -22,6 +22,15 @@ That produces `dist/SlickBI-0.0.1-macos-arm64.zip` and `.dmg` as well. The app i
 not notarised, so Gatekeeper may ask you to right-click → Open the first time. Windows and Linux
 builds are not packaged yet.
 
+The app and the CLI are one binary. `--install` also links it as `slickbi`, so terminal commands
+work without a second install:
+
+```sh
+slickbi                      # open the app
+slickbi validate report.scz  # validate a workbook
+slickbi --help               # every command
+```
+
 On launch the app opens **empty** on the Start screen. From there you can create a new report,
 open a `.scz` workbook, open a data file, open the sample report, or browse the fifteen launch
 examples. The five most recent workbooks are listed and persist between launches.

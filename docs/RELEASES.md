@@ -77,7 +77,7 @@ merged to `main` and tagged there. Tags are never moved.
 - Open a CSV by dragging it onto the window; the data pane lists typed fields.
 - Build a bar, line, area, scatter and table worksheet, each in its own tab.
 - Save, close the app, reopen: identical worksheets and identical view state.
-- `slickbi-cli render` writes the same worksheet to an image, and the image-diff harness reports
+- `slickbi render` writes the same worksheet to an image, and the image-diff harness reports
   parity with the on-screen renderer within tolerance.
 - No crash after 30 minutes of ordinary use, including window resize, DPI change and a
   million-row dataset.

@@ -29,6 +29,7 @@ Each row is a place where two subsystems meet. Each gets integration tests.
 | scene ↔ export | The same scene produces the same image through both backends within tolerance |
 | report ↔ worksheet | A change to a worksheet updates every referencing report; a missing worksheet degrades to a placeholder |
 | app ↔ workbook | The six MVP workflow steps produce the expected file |
+| app binary ↔ cli | The shipped binary serves every CLI command, and a launch without one opens the window |
 | cli ↔ core | The CLI performs exactly what the library does, with the same errors |
 | mcp ↔ cli | Every MCP tool maps to a CLI operation with identical semantics |
 | billing ↔ entitlements | Webhooks produce the right entitlement state, including replay and out-of-order events |

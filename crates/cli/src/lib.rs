@@ -6,8 +6,13 @@
 //! Each command performs exactly what the library crates do, with the same errors, so the CLI and
 //! the core can never drift apart. `validate`, `compile` and `inspect` are read-only; `query` runs
 //! the planned SQL against the embedded DuckDB engine and prints the result.
+//!
+//! There is no separate CLI binary: [`run_main`] is the entry point the `slickbi` binary calls when
+//! it is given a command, so a single installation serves the window, the CLI and (later) the MCP
+//! server.
 
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
 use slickbi_engine::{Engine, SourceFormat};
 pub use slickbi_entitlement::{Entitlement, EntitlementError, Feature, Plan};
@@ -577,6 +582,167 @@ fn csv_field(value: &str) -> String {
     }
 }
 
+/// Whether these arguments should start the desktop window instead of running a command.
+///
+/// No arguments opens the window, and so does an explicit `--gui`. macOS can pass a process serial
+/// number (`-psn_…`) to a bundle launched from Finder; that is ignored. Every other argument list
+/// is a command.
+#[must_use]
+pub fn is_gui_launch(args: &[String]) -> bool {
+    args.iter()
+        .find(|argument| !argument.starts_with("-psn"))
+        .is_none_or(|first| first == "--gui")
+}
+
+/// Runs the command line interface and returns the process exit code.
+///
+/// The arguments are the words after the program name. Results go to stdout and errors to stderr,
+/// so the `slickbi` binary and the tests share one entry point.
+pub fn run_main(args: &[String]) -> ExitCode {
+    match run(args) {
+        Ok(output) => {
+            if !output.is_empty() {
+                print!("{output}");
+            }
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(args: &[String]) -> Result<String, CliError> {
+    let Some(command) = args.first().map(String::as_str) else {
+        return Err(usage_error("a command is required"));
+    };
+
+    match command {
+        "-h" | "--help" | "help" => Ok(usage()),
+        "-V" | "--version" => Ok(format!("slickbi {}\n", env!("CARGO_PKG_VERSION"))),
+        "validate" => {
+            let path = path_arg(args)?;
+            validate(&path)?;
+            Ok(format!("{} is valid\n", path.display()))
+        }
+        "compile" => {
+            let path = path_arg(args)?;
+            let worksheet = flag(args, "--worksheet");
+            compile(&path, worksheet)
+        }
+        "inspect" => {
+            let path = path_arg(args)?;
+            inspect(&path)
+        }
+        "schema" => Ok(format!("{}\n", schema()?)),
+        "query" => {
+            let path = path_arg(args)?;
+            let Some(worksheet) = flag(args, "--worksheet") else {
+                return Err(usage_error("query needs --worksheet <id|name>"));
+            };
+            let format = if flag(args, "--format") == Some("csv") {
+                OutputFormat::Csv
+            } else {
+                OutputFormat::Table
+            };
+            query(&path, worksheet, format)
+        }
+        "render" => {
+            let path = path_arg(args)?;
+            let Some(worksheet) = flag(args, "--worksheet") else {
+                return Err(usage_error("render needs --worksheet <id|name>"));
+            };
+            let out = flag(args, "--out")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("chart.png"));
+            let width = flag(args, "--width")
+                .map(|v| v.parse().unwrap_or(800.0))
+                .unwrap_or(800.0);
+            let height = flag(args, "--height")
+                .map(|v| v.parse().unwrap_or(600.0))
+                .unwrap_or(600.0);
+            if args.iter().any(|arg| arg == "--svg") {
+                // Free until S03 verifies a signed entitlement token.
+                render_svg(&path, worksheet, &out, (width, height), Entitlement::free())?;
+            } else if args.iter().any(|arg| arg == "--print") {
+                let scale = flag(args, "--scale")
+                    .map(|v| v.parse().unwrap_or(2.0))
+                    .unwrap_or(2.0);
+                // Free until S03 verifies a signed entitlement token.
+                render_print(
+                    &path,
+                    worksheet,
+                    &out,
+                    (width, height),
+                    scale,
+                    Entitlement::free(),
+                )?;
+            } else {
+                render_preview(&path, worksheet, &out, (width, height))?;
+            }
+            Ok(format!("wrote {}\n", out.display()))
+        }
+        "render-report" => {
+            let path = path_arg(args)?;
+            let Some(report) = flag(args, "--report") else {
+                return Err(usage_error("render-report needs --report <id|name>"));
+            };
+            let out = flag(args, "--out")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("report.png"));
+            let scale = flag(args, "--scale")
+                .map(|v| v.parse().unwrap_or(1.0))
+                .unwrap_or(1.0);
+            render_report_preview(&path, report, &out, scale)?;
+            Ok(format!("wrote {}\n", out.display()))
+        }
+        _ => Err(usage_error(&format!("unknown command '{command}'"))),
+    }
+}
+
+fn path_arg(args: &[String]) -> Result<PathBuf, CliError> {
+    args.iter()
+        .find(|arg| !arg.starts_with("--"))
+        .map(PathBuf::from)
+        .ok_or_else(|| usage_error("a .scz path is required"))
+}
+
+fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
+    let mut values = args.iter();
+    while let Some(arg) = values.next() {
+        if arg == name {
+            return values.next().map(String::as_str);
+        }
+    }
+    None
+}
+
+fn usage_error(message: &str) -> CliError {
+    CliError::Io(std::io::Error::new(
+        std::io::ErrorKind::InvalidInput,
+        format!("{message}\n\n{}", usage()),
+    ))
+}
+
+fn usage() -> String {
+    "\
+slickbi — the SlickBI desktop application and command line
+
+Usage:
+  slickbi                         open the desktop application
+  slickbi validate FILE.scz
+  slickbi compile  FILE.scz [--worksheet <id|name>]
+  slickbi inspect  FILE.scz
+  slickbi schema
+  slickbi query    FILE.scz --worksheet <id|name> [--format table|csv]
+  slickbi render   FILE.scz --worksheet <id|name> --out chart.png [--width 800 --height 600]
+                                  [--print (Pro) --scale 2] [--svg (Pro)]
+  slickbi render-report FILE.scz --report <id|name> --out report.png [--scale 1]
+"
+    .to_owned()
+}
+
 /// Anything that can go wrong while running a command.
 #[derive(Debug, Error)]
 pub enum CliError {
@@ -619,4 +785,65 @@ pub enum CliError {
     /// A table the query reads has no embedded extract.
     #[error("table '{0}' has no Parquet extract in this workbook")]
     TableHasNoExtract(String),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(words: &[&str]) -> Vec<String> {
+        words.iter().map(|word| (*word).to_owned()).collect()
+    }
+
+    #[test]
+    fn a_launch_with_no_arguments_opens_the_window() {
+        assert!(is_gui_launch(&[]));
+        assert!(is_gui_launch(&args(&["--gui"])));
+    }
+
+    #[test]
+    fn a_finder_process_serial_number_opens_the_window() {
+        assert!(is_gui_launch(&args(&["-psn_0_12345"])));
+        assert!(is_gui_launch(&args(&["-psn_0_12345", "--gui"])));
+    }
+
+    #[test]
+    fn every_command_runs_in_the_cli() {
+        for command in [
+            "validate",
+            "compile",
+            "inspect",
+            "schema",
+            "query",
+            "render",
+            "render-report",
+            "--help",
+            "--version",
+        ] {
+            assert!(!is_gui_launch(&args(&[command])), "{command} is a command");
+        }
+    }
+
+    #[test]
+    fn help_and_version_are_not_errors() {
+        let help = run(&args(&["--help"])).expect("help succeeds");
+        assert!(help.contains("Usage:"));
+        assert!(help.contains("open the desktop application"));
+
+        assert_eq!(
+            run(&args(&["-V"])).expect("version succeeds"),
+            format!("slickbi {}\n", env!("CARGO_PKG_VERSION"))
+        );
+    }
+
+    #[test]
+    fn an_unknown_command_is_an_error_with_the_usage() {
+        let error = run(&args(&["frobnicate"])).expect_err("unknown command must fail");
+        let message = error.to_string();
+        assert!(
+            message.contains("unknown command 'frobnicate'"),
+            "{message}"
+        );
+        assert!(message.contains("Usage:"), "{message}");
+    }
 }

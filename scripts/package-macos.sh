@@ -12,6 +12,10 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp target/release/slickbi "$APP/Contents/MacOS/slickbi"
 
+# The bundle holds one binary: the window, the CLI and (later) the MCP server. Refuse to package an
+# app whose command line entry point is missing instead of shipping a second executable later.
+"$APP/Contents/MacOS/slickbi" --version >/dev/null
+
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

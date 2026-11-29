@@ -39,13 +39,25 @@ and published reports. See [`docs/PRODUCT.md`](docs/PRODUCT.md).
 
 Requires a current stable Rust toolchain and a C++ toolchain for the embedded database engine.
 
+SlickBI ships as one binary. The same executable opens the window with no arguments and serves the
+command line when given a command, so the app and the CLI are always the same version.
+
 ```
 ./build.sh              # full gate, release binary, .app, zip and DMG
-./build.sh --install    # the above, then install to /Applications or ~/Applications and open
+./build.sh --install    # the above, then install the app, link the slickbi command and open it
 ```
 
-`cargo xtask ci` alone runs the format, lint, boundary and test gate. The DMG is built by
-`scripts/package-macos.sh`; `build.sh` runs it after the gate.
+`build.sh --install` installs `SlickBI.app` to `/Applications` or `~/Applications` and links the
+binary inside it as `slickbi` in `/usr/local/bin` or `~/.local/bin`.
+
+```
+slickbi                      # open the desktop application
+slickbi validate report.scz  # or a command; see slickbi --help
+```
+
+`cargo xtask ci` alone runs the format, lint, boundary and test gate, and the tests run the CLI
+entry point of the real app binary. The DMG is built by `scripts/package-macos.sh`; `build.sh` runs
+it after the gate.
 
 ## Licence
 
