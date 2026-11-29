@@ -237,7 +237,7 @@ Each phase is independently shippable and leaves `cargo xtask ci` green.
 - [ ] Run the §10 checklist on macOS, Windows and Linux.
 - [ ] The ten-minute demo script, by a non-author, on a clean machine.
 - [ ] Update `FEATURES.md` to `done` for every shipped ID; write the changelog.
-- [ ] Cut `release/0.1.0`, `cargo xtask ci` green, merge to `main`, tag, merge back to `dev`.
+- [ ] Cut `release/0.1.0`, `cargo xtask ci` green, merge to `main`, tag.
 
 ---
 
@@ -250,7 +250,7 @@ Each phase is independently shippable and leaves `cargo xtask ci` green.
 - [ ] `FEATURES.md` statuses updated
 - [ ] `cargo xtask ci` green on the release branch
 - [ ] No ignored tests, warnings, or TODOs without IDs
-- [ ] Tag `0.1.0` on `main`, merged back to `dev`
+- [ ] Tag `0.1.0` on `main`
 
 The remaining risk is release hardening, not feature scope. The open check is the 2-hour
 intermittent soak, plus the three-platform ship checklist. MVP-18 is covered by the image-diff

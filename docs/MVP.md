@@ -160,4 +160,4 @@ Full strategy in [`TESTING.md`](TESTING.md). MVP-specific requirements:
 - [ ] `FEATURES.md` statuses updated to `done` for every shipped ID
 - [ ] `cargo xtask ci` green on the release branch
 - [ ] No ignored tests, no warnings, no TODOs without IDs
-- [ ] A tagged `0.1.0` on `main`, and `main` merged back into `dev`
+- [ ] A tagged `0.1.0` on `main`

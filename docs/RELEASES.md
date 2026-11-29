@@ -23,7 +23,7 @@ and every migration path from `0.0.1` onward exercised. Until then the highest v
 roadmap produces is in the `0.1.x` line unless a genuinely breaking change requires `0.2.0` or
 later.
 
-Release branches are cut from `dev` as `release/<version>`, smoke-tested on all three platforms,
+Release branches are cut from `main` as `release/<version>`, smoke-tested on all three platforms,
 merged to `main` and tagged there. Tags are never moved.
 
 | Version | Phase | Name | Purpose |

@@ -62,17 +62,15 @@ links.
 
 ## Branch model
 
-- `dev` is the integration branch. **All work happens here.**
-- `main` is release-only. It receives merges from `dev` at release time, plus hotfixes.
-- Feature branches are cut from `dev` as `feat/<feature-id>-<slug>`, for example
-  `feat/c03-date-functions`, and are squashed back into `dev`.
-- Fix branches are cut from `main` as `fix/<slug>`, merged to `main`, then merged back into `dev`
-  so the fix is never lost to the next release.
-- Release branches are cut from `dev` as `release/<version>`. Artifacts are built from there.
+- `main` is the integration branch and the only long-lived branch. **All work happens here.**
+- Feature branches are cut from `main` as `feat/<feature-id>-<slug>`, for example
+  `feat/c03-date-functions`, and are squashed back into `main`.
+- Fix branches are cut from `main` as `fix/<slug>` and merged back into `main`.
+- Release branches are cut from `main` as `release/<version>`. Artifacts are built from there.
   After smoke testing, the release branch merges to `main` and is tagged there.
 
-Never push a broken or partial commit to `dev` or `main`. Work in progress stays on the local
-machine, in an unpushed branch or a stash.
+Never push a broken or partial commit to `main`. Work in progress stays on the local machine, in
+an unpushed branch or a stash.
 
 ## Commits
 
@@ -175,8 +173,7 @@ it is pushed.
 
 1. Confirm every exit criterion in `RELEASES.md` for the version is met.
 2. Update versions, changelog and `FEATURES.md` statuses.
-3. Cut `release/<version>` from `dev`, run `cargo xtask ci` and the packaging build.
+3. Cut `release/<version>` from `main`, run `cargo xtask ci` and the packaging build.
 4. Install and smoke test on macOS, Windows and Linux. Capture evidence for the release notes.
 5. Merge to `main`, tag, and publish artifacts. **The maintainer owns version tags.** Agents
    never create, move or push a release tag; prepare the release and ask the maintainer to tag.
-6. Merge `main` back into `dev` so the branches never diverge.

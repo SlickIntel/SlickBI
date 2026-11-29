@@ -544,5 +544,4 @@ acceptance and distribution gaps matter for outside play.
 **Decide the one scope question.** Denormalised DS11 for the playable alpha (recommended), or move
 M05/M06 into the MVP and delay the alpha.
 
-**Then ship 0.1.0.** Changelog, `FEATURES.md`, `release/0.1.0`, `cargo xtask ci`, tag on `main`,
-merge back to `dev`.
+**Then ship 0.1.0.** Changelog, `FEATURES.md`, `release/0.1.0`, `cargo xtask ci`, tag on `main`.
