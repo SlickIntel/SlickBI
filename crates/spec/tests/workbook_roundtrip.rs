@@ -4,10 +4,10 @@ use std::collections::BTreeMap;
 
 use slickbi_spec::{
     Agg, Canvas, Channel, ChartElement, Column, Connection, ConnectionKind, DataModel, DataType,
-    Element, ElementId, ElementKind, Encoding, Field, FieldFormat, FieldId, FieldSource, Filter,
-    FilterOp, Mark, Overrides, ParamId, Parameter, Rect, Report, ReportId, ReportTarget, Role,
-    Scalar, Table, TextAlign, TextElement, Theme, ValidationError, Workbook, WorkbookId,
-    WorkbookMeta, Worksheet, WorksheetId,
+    Element, ElementId, ElementKind, Encoding, FORMAT_VERSION, Field, FieldFormat, FieldId,
+    FieldSource, Filter, FilterOp, Mark, NamedQuery, Overrides, ParamId, Parameter, QueryId, Rect,
+    Report, ReportId, ReportTarget, Role, Scalar, Table, TextAlign, TextElement, Theme,
+    ValidationError, Workbook, WorkbookId, WorkbookMeta, Worksheet, WorksheetId,
 };
 
 fn column(id: &str, data_type: DataType) -> Column {
@@ -175,6 +175,7 @@ pub fn sample_workbook() -> Workbook {
         worksheets,
         reports: vec![report],
         parameters: vec![],
+        queries: vec![],
         theme: Some(Theme::light()),
     }
 }
@@ -647,4 +648,90 @@ fn malformed_workbooks_are_refused() {
         ),
         "a missing parameter binding is refused"
     );
+}
+
+#[test]
+fn a_query_round_trips_with_its_sql_and_name() {
+    let mut book = sample_workbook();
+    book.queries.push(NamedQuery {
+        id: QueryId::new("q1"),
+        name: "Top regions".into(),
+        sql: "SELECT region\nFROM sales\nORDER BY amount DESC;".into(),
+    });
+
+    let json = book.to_json_string().expect("serialise");
+    let loaded = Workbook::load_str(&json).expect("load");
+
+    assert_eq!(loaded.queries.len(), 1);
+    assert_eq!(loaded.queries[0].name, "Top regions");
+    assert_eq!(
+        loaded.queries[0].sql,
+        "SELECT region\nFROM sales\nORDER BY amount DESC;"
+    );
+    assert_eq!(loaded.queries[0].id, QueryId::new("q1"));
+}
+
+#[test]
+fn query_names_must_be_unique_without_regard_to_case() {
+    let mut book = sample_workbook();
+    for (id, name) in [("q1", "Top regions"), ("q2", "top REGIONS")] {
+        book.queries.push(NamedQuery {
+            id: QueryId::new(id),
+            name: name.into(),
+            sql: String::new(),
+        });
+    }
+
+    match book.validate().expect_err("must fail") {
+        ValidationError::DuplicateQueryName { name } => assert_eq!(name, "top REGIONS"),
+        other => panic!("expected a duplicate name error, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_query_needs_a_name_and_an_id() {
+    let mut book = sample_workbook();
+    book.queries.push(NamedQuery {
+        id: QueryId::new("q1"),
+        name: "   ".into(),
+        sql: "SELECT 1;".into(),
+    });
+    assert!(matches!(
+        book.validate(),
+        Err(ValidationError::EmptyName {
+            entity: "query",
+            ..
+        })
+    ));
+
+    let mut duplicate = sample_workbook();
+    duplicate.queries.push(NamedQuery {
+        id: QueryId::new("q1"),
+        name: "One".into(),
+        sql: String::new(),
+    });
+    duplicate.queries.push(NamedQuery {
+        id: QueryId::new("q1"),
+        name: "Two".into(),
+        sql: String::new(),
+    });
+    assert!(matches!(
+        duplicate.validate(),
+        Err(ValidationError::DuplicateId {
+            entity: "query",
+            ..
+        })
+    ));
+}
+
+#[test]
+fn a_version_one_document_migrates_and_gains_no_queries() {
+    let json = include_str!("fixtures/workbook-0.0.2.json");
+    let book = Workbook::load_str(json).expect("a version 1 workbook still opens");
+
+    assert_eq!(book.format_version, FORMAT_VERSION);
+    assert_eq!(FORMAT_VERSION, 2);
+    assert!(book.queries.is_empty());
+    assert_eq!(book.worksheets.len(), 1);
+    assert_eq!(book.worksheets[0].name, "Sheet 1");
 }

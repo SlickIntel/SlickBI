@@ -30,7 +30,7 @@ and flows. When this document and the code disagree, one of them is a defect.
 │ engine     DuckDB · Arrow · cancellation · extracts          │
 │ connectors files, SQLite, Postgres, MySQL, …                │
 ├────────────────────────────────────────────────────────────┤
-│ workbook   .scz read/write, migrations, fixtures            │
+│ workbook   project directory IO, .scz read, migrations      │
 └────────────────────────────────────────────────────────────┘
 
 Backends of the scene:
@@ -55,7 +55,7 @@ about pixels; `engine` knows nothing about charts.
 | `slickbi-scene` | Scales, layout, marks, axes, legends, spatial index | spec, arrow |
 | `slickbi-render-view` | CPU preview renderer (watermarked, 1×) | scene |
 | `slickbi-render-gpu` | wgpu renderer for the scene | scene, wgpu, vello, parley |
-| `slickbi-workbook` | `.scz` IO, migrations, fixture loading | spec |
+| `slickbi-workbook` | Project directory IO (one file per entity), `.scz` reading and export, fixture loading | spec, serde |
 | `slickbi-examples` | The fifteen launch datasets, deterministic generators, charts and reports | spec, engine |
 | `slickbi-app` | Shell, panes, interaction, state machines, and the single binary entry point | all of the above except services |
 | `slickbi-cli` | Headless CLI commands and argument dispatch, linked into the `slickbi` binary | core crates |
@@ -167,18 +167,27 @@ carries a cancellation handle; superseded queries are interrupted rather than ab
 
 ## Workbook format
 
-`.scz` is a zip container. The document is a single versioned JSON file; extracts ride alongside
-it so a workbook reopens without its original sources.
+A project is a directory (O07), so that git is the history: one file per model, worksheet, report
+and query.
 
 ```
-workbook.json        the document: format version, id, meta, connections,
-                     models, worksheets, reports and theme
-data/<table>.parquet optional extracts, one per table, named after the table
-thumbs/<id>.png      optional previews (written from 0.0.2)
+project.json                   the manifest: format version, id, meta, connections,
+                               parameters, theme and the ordered part list
+models/<name>.json             one semantic model per file
+worksheets/<name>.json         one chart per file
+reports/<name>.json            one report per file
+queries/<Query Name>.sql       one query per file, verbatim SQL
+data/<table>.parquet           extracts, one per table
+.gitignore                     excludes data/
 ```
 
-The document is serialised and validated by `slickbi-spec`; `slickbi-workbook` only packages and
-unpacks it.
+`project.json` plus the parts are assembled into one document and read through the same path as a
+`.scz`, so version migration and every invariant apply identically to both containers. Saving
+rewrites only the parts that changed and removes the ones that left the document, which is what
+makes a rename a git rename.
+
+`.scz` remains readable: it is a zip with `workbook.json` and optional `data/<table>.parquet`
+entries. A `.scz` is still exported with no data for bug reports; it is never the save format.
 
 Properties that are not negotiable:
 
@@ -186,7 +195,7 @@ Properties that are not negotiable:
   changelog per version (O01, O02, O05).
 - Opening a newer format fails cleanly with a typed error. Partial loading never happens.
 - Every migration is a pure function from the previous version, covered by a fixture.
-- A directory form with the same contents is valid input, so workbooks can live in git.
+- Extracts are never committed by accident: every project carries a `.gitignore` for `data/`.
 - No secret is ever written into a workbook.
 
 ## Rendering

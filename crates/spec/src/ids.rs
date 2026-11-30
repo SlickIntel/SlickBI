@@ -75,6 +75,10 @@ define_id!(
     DataModelId
 );
 define_id!(
+    /// Identifies a user-authored SQL query.
+    QueryId
+);
+define_id!(
     /// Identifies a table inside a model.
     TableId
 );

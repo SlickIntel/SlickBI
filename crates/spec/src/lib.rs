@@ -36,8 +36,8 @@ pub use chart::{
     WindowFrame, WindowFrameKind, WindowFunction, WindowSpec, Worksheet,
 };
 pub use ids::{
-    ColumnId, ConnectionId, DataModelId, ElementId, FieldId, ParamId, RelationshipId, ReportId,
-    ScaleId, TableId, WorkbookId, WorksheetId,
+    ColumnId, ConnectionId, DataModelId, ElementId, FieldId, ParamId, QueryId, RelationshipId,
+    ReportId, ScaleId, TableId, WorkbookId, WorksheetId,
 };
 pub use model::{
     Cardinality, Column, Connection, ConnectionKind, CrossFilter, DataModel, DataType, Field,
@@ -48,6 +48,6 @@ pub use report::{
     PageSize, Rect, Report, ReportTarget, TextAlign, TextElement,
 };
 pub use workbook::{
-    FORMAT_VERSION, FormatError, Parameter, Theme, ValidationError, Workbook, WorkbookMeta,
-    workbook_schema,
+    FORMAT_VERSION, FormatError, NamedQuery, Parameter, Theme, ValidationError, Workbook,
+    WorkbookMeta, workbook_schema,
 };

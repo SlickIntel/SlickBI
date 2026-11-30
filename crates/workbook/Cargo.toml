@@ -1,6 +1,6 @@
 [package]
 name = "slickbi-workbook"
-description = "SlickBI workbook container: the .scz archive"
+description = "SlickBI workbook containers: the project directory and the .scz archive"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,3 +10,5 @@ publish = false
 slickbi-spec.workspace = true
 zip.workspace = true
 thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true

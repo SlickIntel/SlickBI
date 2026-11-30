@@ -15,7 +15,7 @@ use slickbi_connectors::DatabaseKind;
 use slickbi_scene::{Bar, LEGEND_HEIGHT, Scene, SeriesKind, TITLE_SPACE};
 use slickbi_spec::{
     Agg, Channel, DataType, FieldId, FilterOp, Margins, Mark, Orientation, PageSetup, PageSize,
-    ParamId, ReportTarget, Role, Scalar,
+    ParamId, QueryId, ReportTarget, Role, Scalar,
 };
 
 /// One binary: no arguments opens the window, a command runs the CLI, and MCP will be a command
@@ -215,6 +215,12 @@ struct SlickBiApp {
     folder_text: String,
     show_hidden: bool,
 
+    queries_open: bool,
+    query_selected: Option<QueryId>,
+    query_name: String,
+    query_sql: String,
+    query_error: Option<String>,
+
     parameters_open: bool,
     parameter_editing: Option<ParamId>,
     parameter_name: String,
@@ -286,6 +292,11 @@ impl SlickBiApp {
             folder_field: None,
             folder_text: String::new(),
             show_hidden: false,
+            queries_open: false,
+            query_selected: None,
+            query_name: String::new(),
+            query_sql: String::new(),
+            query_error: None,
             parameters_open: false,
             parameter_editing: None,
             parameter_name: String::new(),
@@ -296,6 +307,10 @@ impl SlickBiApp {
     }
 
     fn open_path(&mut self, path: PathBuf) {
+        if path.is_dir() {
+            self.open_workbook(path);
+            return;
+        }
         if path
             .extension()
             .and_then(|extension| extension.to_str())
@@ -389,7 +404,7 @@ impl SlickBiApp {
         let _ = std::process::Command::new("xdg-open").arg(folder).spawn();
     }
 
-    /// Opens a saved workbook and records it in the recent list.
+    /// Opens a saved project and records it in the recent list.
     fn open_workbook(&mut self, path: PathBuf) {
         match self.session.open(&path) {
             Ok(()) => {
@@ -405,6 +420,20 @@ impl SlickBiApp {
             Err(error) => {
                 self.report_error(format!("Could not open {}: {error}", path.display()));
                 self.recent.prune();
+            }
+        }
+    }
+
+    /// Saves the workbook into a project folder and remembers it.
+    fn save_project(&mut self, path: PathBuf) {
+        match self.session.save(&path) {
+            Ok(()) => {
+                self.recent.remember(&path);
+                self.current_workbook = Some(path);
+                self.notice = Some("Saved the project.".to_owned());
+            }
+            Err(error) => {
+                self.report_error(format!("Could not save {}: {error}", path.display()));
             }
         }
     }
@@ -444,7 +473,17 @@ impl SlickBiApp {
                 }
                 ui.add_space(6.0);
                 if ui
-                    .add_sized([320.0, 36.0], egui::Button::new("Open report…"))
+                    .add_sized([320.0, 36.0], egui::Button::new("Open project…"))
+                    .on_hover_text("A project folder of JSON, SQL and data files")
+                    .clicked()
+                    && let Some(path) = rfd::FileDialog::new().pick_folder()
+                {
+                    self.open_workbook(path);
+                }
+                ui.add_space(6.0);
+                if ui
+                    .add_sized([320.0, 36.0], egui::Button::new("Open a .scz workbook…"))
+                    .on_hover_text("A single-file workbook made by an older build")
                     .clicked()
                     && let Some(path) = rfd::FileDialog::new()
                         .add_filter("SlickBI workbook", &["scz"])
@@ -504,7 +543,7 @@ impl SlickBiApp {
                 } else {
                     for path in &recents {
                         let name = path
-                            .file_stem()
+                            .file_name()
                             .map(|name| name.to_string_lossy().into_owned())
                             .unwrap_or_else(|| path.display().to_string());
                         let label = format!("{name}    {}", path.display());
@@ -667,60 +706,84 @@ impl SlickBiApp {
             }
             ui.add_space(8.0);
 
-            if ui.button("Open…").clicked()
-                && let Some(path) = rfd::FileDialog::new()
-                    .add_filter(
-                        "SlickBI workbooks and data",
-                        &[
-                            "scz", "csv", "tsv", "tab", "parquet", "json", "xlsx", "xlsm", "xlsb",
-                            "xls", "ods", "numbers",
-                        ],
+            ui.menu_button("Open ▾", |ui| {
+                if ui
+                    .button("Project folder…")
+                    .on_hover_text("A project is a folder of JSON, SQL and data files")
+                    .clicked()
+                {
+                    if let Some(path) = rfd::FileDialog::new().pick_folder() {
+                        self.open_workbook(path);
+                    }
+                    ui.close();
+                }
+                if ui
+                    .button("Data file or .scz…")
+                    .on_hover_text(
+                        "Open a CSV, Parquet, Excel, database file or a single-file workbook",
                     )
-                    .pick_file()
-            {
-                self.open_path(path);
-            }
+                    .clicked()
+                {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter(
+                            "SlickBI workbooks and data",
+                            &[
+                                "scz", "csv", "tsv", "tab", "parquet", "json", "xlsx", "xlsm",
+                                "xlsb", "xls", "ods", "numbers",
+                            ],
+                        )
+                        .pick_file()
+                    {
+                        self.open_path(path);
+                    }
+                    ui.close();
+                }
+            });
             if ui.button("Connect…").clicked() {
                 self.open_connect();
             }
-            if ui.button("Save").clicked() {
-                let path = self.current_workbook.clone().or_else(|| {
-                    rfd::FileDialog::new()
-                        .add_filter("SlickBI workbook", &["scz"])
-                        .save_file()
-                });
-                if let Some(path) = path {
-                    match self.session.save(&path) {
-                        Ok(()) => {
-                            self.recent.remember(&path);
-                            self.current_workbook = Some(path);
-                            self.notice = None;
-                        }
-                        Err(error) => {
-                            self.report_error(format!("Could not save {}: {error}", path.display()))
+            if ui.button("Queries…").clicked() {
+                self.queries_open = true;
+            }
+            if ui
+                .button("Save")
+                .on_hover_text("Save the project folder")
+                .clicked()
+            {
+                match self.current_workbook.clone() {
+                    Some(path) => self.save_project(path),
+                    None => {
+                        if let Some(path) = rfd::FileDialog::new().pick_folder() {
+                            self.save_project(path);
                         }
                     }
                 }
             }
             if ui.button("Save as…").clicked()
-                && let Some(path) = rfd::FileDialog::new()
-                    .add_filter("SlickBI workbook", &["scz"])
-                    .save_file()
+                && let Some(path) = rfd::FileDialog::new().pick_folder()
             {
-                match self.session.save(&path) {
-                    Ok(()) => {
-                        self.recent.remember(&path);
-                        self.current_workbook = Some(path);
-                        self.notice = None;
-                    }
-                    Err(error) => {
-                        self.report_error(format!("Could not save {}: {error}", path.display()))
-                    }
-                }
+                self.save_project(path);
             }
 
             ui.add_enabled_ui(self.session.has_source(), |ui| {
                 ui.menu_button("Export ▾", |ui| {
+                    if ui
+                        .button("Workbook (.scz)…")
+                        .on_hover_text("One file with the charts and reports, and no data")
+                        .clicked()
+                    {
+                        if let Some(path) = rfd::FileDialog::new()
+                            .add_filter("SlickBI workbook", &["scz"])
+                            .save_file()
+                            && let Err(error) = self.session.export_scz(&path)
+                        {
+                            self.report_error(format!(
+                                "Could not export {}: {error}",
+                                path.display()
+                            ));
+                        }
+                        ui.close();
+                    }
                     if ui.button("CSV…").clicked() {
                         if let Some(path) = rfd::FileDialog::new()
                             .add_filter("CSV", &["csv"])
@@ -2514,6 +2577,129 @@ impl SlickBiApp {
         self.parameters_open = open;
     }
 
+    /// The query library: each query is a document saved as its own `.sql` file in the project.
+    ///
+    /// Nothing here runs SQL. The text is stored with the workbook and reloaded with the project;
+    /// running it against the engine is a separate feature.
+    fn queries_window(&mut self, ctx: &egui::Context) {
+        if !self.queries_open {
+            return;
+        }
+        let mut open = self.queries_open;
+        let queries = self.session.queries().to_vec();
+        egui::Window::new("Queries")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(true)
+            .default_width(560.0)
+            .default_height(460.0)
+            .show(ctx, |ui| {
+                ui.label(
+                    egui::RichText::new(
+                        "Saved with the project, one .sql file per query. Queries are not run.",
+                    )
+                    .weak()
+                    .small(),
+                );
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if ui.button("New query").clicked() {
+                        let name = format!("Query {}", queries.len() + 1);
+                        match self.session.add_query(&name, "") {
+                            Ok(id) => {
+                                self.query_selected = Some(id.clone());
+                                self.query_name = name;
+                                self.query_sql.clear();
+                                self.query_error = None;
+                            }
+                            Err(error) => self.query_error = Some(error.to_string()),
+                        }
+                    }
+                    if let Some(id) = self.query_selected.clone() {
+                        if ui.button("Delete").clicked() {
+                            match self.session.remove_query(&id) {
+                                Ok(()) => {
+                                    self.select_query(None);
+                                    self.query_error = None;
+                                }
+                                Err(error) => self.query_error = Some(error.to_string()),
+                            }
+                        }
+                        if ui.button("Save").clicked() {
+                            let result = self
+                                .session
+                                .rename_query(&id, &self.query_name)
+                                .and_then(|()| self.session.set_query_sql(&id, &self.query_sql));
+                            match result {
+                                Ok(()) => self.query_error = None,
+                                Err(error) => self.query_error = Some(error.to_string()),
+                            }
+                        }
+                    }
+                });
+                ui.separator();
+
+                ui.horizontal_top(|ui| {
+                    ui.vertical(|ui| {
+                        ui.set_min_width(160.0);
+                        if queries.is_empty() {
+                            ui.label(egui::RichText::new("No queries yet.").weak().small());
+                        }
+                        for query in &queries {
+                            let selected = self.query_selected.as_ref() == Some(&query.id);
+                            if ui.selectable_label(selected, &query.name).clicked() {
+                                self.select_query(Some(query));
+                            }
+                        }
+                    });
+                    ui.separator();
+                    ui.vertical(|ui| {
+                        if self.query_selected.is_none() {
+                            ui.label(
+                                egui::RichText::new("Select a query, or add one.")
+                                    .weak()
+                                    .small(),
+                            );
+                            return;
+                        }
+                        ui.label(egui::RichText::new("Name").small().weak());
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.query_name)
+                                .desired_width(f32::INFINITY),
+                        );
+                        ui.label(egui::RichText::new("SQL").small().weak());
+                        ui.add(
+                            egui::TextEdit::multiline(&mut self.query_sql)
+                                .code_editor()
+                                .desired_rows(14)
+                                .desired_width(f32::INFINITY),
+                        );
+                        if let Some(error) = &self.query_error {
+                            ui.add_space(4.0);
+                            ui.colored_label(egui::Color32::from_rgb(0xB0, 0x30, 0x20), error);
+                        }
+                    });
+                });
+            });
+        self.queries_open = open;
+    }
+
+    /// Loads a query into the editor buffers, or clears them.
+    fn select_query(&mut self, query: Option<&slickbi_spec::NamedQuery>) {
+        match query {
+            Some(query) => {
+                self.query_selected = Some(query.id.clone());
+                self.query_name = query.name.clone();
+                self.query_sql = query.sql.clone();
+            }
+            None => {
+                self.query_selected = None;
+                self.query_name.clear();
+                self.query_sql.clear();
+            }
+        }
+    }
+
     fn open_parameters(&mut self) {
         self.parameters_open = true;
         self.reset_parameter_editor();
@@ -3253,6 +3439,7 @@ impl eframe::App for SlickBiApp {
         self.sheet_window(ui.ctx());
         self.rename_window(ui.ctx());
         self.folder_window(ui.ctx());
+        self.queries_window(ui.ctx());
         self.parameters_window(ui.ctx());
         self.examples_window(ui.ctx());
         self.settings_window(ui.ctx());
@@ -4772,7 +4959,7 @@ mod tests {
         let canvas_height = report.canvas.height as u32;
         let render_scale = f64::from(render_width) / f64::from(canvas_width);
         let render_height = (f64::from(canvas_height) * render_scale).round() as u32;
-        let path = std::env::temp_dir().join(format!("slickbi-mvp18-{}.scz", std::process::id()));
+        let path = std::env::temp_dir().join(format!("slickbi-mvp18-{}", std::process::id()));
         session.save(&path).expect("report workbook saves");
 
         let export_path =
@@ -4834,7 +5021,7 @@ mod tests {
             MVP18_MAX_DIFFERING * 100.0
         );
 
-        std::fs::remove_file(&path).ok();
+        std::fs::remove_dir_all(&path).ok();
         std::fs::remove_file(&export_path).ok();
     }
 

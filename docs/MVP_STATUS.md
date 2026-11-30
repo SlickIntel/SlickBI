@@ -1,7 +1,7 @@
 # MVP status map — 0.1.0 "Workbench"
 
 Target official MVP demo: **Friday, 4 December 2026**.
-Snapshot: 2026-11-26. All 52 MVP-scope features are implemented; the remaining work is
+Snapshot: 2026-11-30. All 54 MVP-scope features are implemented; the remaining work is
 acceptance, quality and ship hardening.
 
 This is a **derived** map of what stands between the current tree and a completed MVP. The
@@ -31,7 +31,7 @@ A feature is not enough on its own. The MVP ships when **all four** are true:
 4. **Test obligations** — the §8 test requirements and the `TESTING.md` boundary map are met, and
    the §10 ship checklist is checked on all three platforms.
 
-At the snapshot, of the **52 MVP-scope features**: **52 done, 0 partial, 0 not started**.
+At the snapshot, of the **54 MVP-scope features**: **54 done, 0 partial, 0 not started**.
 
 ---
 
@@ -115,6 +115,8 @@ At the snapshot, of the **52 MVP-scope features**: **52 done, 0 partial, 0 not s
 | O01 | Published `.scz` specification | **Done** | `docs/FORMAT.md` | — |
 | O02 | Generated JSON Schema, published | **Done** | `docs/workbook.schema.json`, `slickbi schema`, drift + output-validation tests (MVP-20) | — |
 | O04 | Versioning and migration policy | **Done** | Policy in `docs/FORMAT.md`; `from_json_str` migrates through a named seam | — |
+| O07 | Git-friendly project directory | **Done** | `slickbi_workbook::Project`: `project.json` plus one JSON file per model, worksheet and report; `data/` and its `.gitignore` | — |
+| O08 | Custom SQL queries as `.sql` files | **Done** | `Workbook.queries`, `queries/<Name>.sql`, reloaded on open, edited in the Queries window, never run | — |
 | U07 | Dark and light themes | **Done** | Light/dark switch in the top bar | — |
 | U08 | Onboarding sample workbook | **Done** | Six months of sample sales, two charts (bar and time line) and a report, offered from the Start screen | — |
 | U18 | Start screen and recent workbooks | **Done** | Empty launch screen: New report, Open report, Open a data file, sample report, and the five most recent workbooks persisted under the OS config directory | — |

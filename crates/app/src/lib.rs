@@ -17,10 +17,10 @@ use slickbi_planner::{PlanOptions, plan};
 use slickbi_scene::{Margins, Scene, SceneOptions, SceneSpec, build};
 use slickbi_spec::{
     Agg, Channel, Connection, ConnectionId, DataModelId, DataType, ElementId, Encoding, Field,
-    FieldFormat, FieldId, FieldSource, Filter, FilterOp, Mark, ParamId, Parameter, Report, Role,
-    Scalar, SortKey, Workbook, Worksheet, WorksheetId,
+    FieldFormat, FieldId, FieldSource, Filter, FilterOp, Mark, NamedQuery, ParamId, Parameter,
+    QueryId, Report, Role, Scalar, SortKey, Workbook, Worksheet, WorksheetId,
 };
-use slickbi_workbook::Scz;
+use slickbi_workbook::{Project, open_any};
 use thiserror::Error;
 
 /// Which shelf a field is assigned to.
@@ -128,10 +128,11 @@ impl RecentFiles {
         self.save();
     }
 
-    /// Drops paths whose files no longer exist.
+    /// Drops paths whose project or file no longer exists.
     pub fn prune(&mut self) {
         let before = self.paths.len();
-        self.paths.retain(|path| path.is_file());
+        // A project is a directory; a legacy workbook is a file. Both stay while they exist.
+        self.paths.retain(|path| path.exists());
         if self.paths.len() != before {
             self.save();
         }
@@ -1501,6 +1502,112 @@ impl Session {
             .map(|parameter| parameter.name.as_str())
     }
 
+    /// The SQL queries stored with the workbook, in the order they were saved.
+    pub fn queries(&self) -> &[NamedQuery] {
+        &self.workbook.queries
+    }
+
+    /// Adds a query, or one with `sql`, and returns its identifier.
+    ///
+    /// Queries are documents: adding one stores it in the workbook and therefore in its own
+    /// `queries/<name>.sql` file, but never runs it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SessionError::EmptyQueryName`] or [`SessionError::DuplicateQueryName`].
+    pub fn add_query(&mut self, name: &str, sql: &str) -> Result<QueryId, SessionError> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(SessionError::EmptyQueryName);
+        }
+        self.check_query_name(name, None)?;
+        let id = self.unique_query_id();
+        self.workbook.queries.push(NamedQuery {
+            id: id.clone(),
+            name: name.to_owned(),
+            sql: sql.to_owned(),
+        });
+        Ok(id)
+    }
+
+    /// Renames a query, keeping its SQL.
+    ///
+    /// Renaming is what moves the `.sql` file on the next save; git records it as a rename.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SessionError::EmptyQueryName`], [`SessionError::DuplicateQueryName`] or
+    /// [`SessionError::UnknownQuery`].
+    pub fn rename_query(&mut self, id: &QueryId, name: &str) -> Result<(), SessionError> {
+        let name = name.trim().to_owned();
+        if name.is_empty() {
+            return Err(SessionError::EmptyQueryName);
+        }
+        self.check_query_name(&name, Some(id))?;
+        let query = self
+            .workbook
+            .queries
+            .iter_mut()
+            .find(|query| &query.id == id)
+            .ok_or_else(|| SessionError::UnknownQuery(id.clone()))?;
+        query.name = name;
+        Ok(())
+    }
+
+    /// Replaces a query's SQL text.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SessionError::UnknownQuery`] when the identifier is not in the workbook.
+    pub fn set_query_sql(&mut self, id: &QueryId, sql: &str) -> Result<(), SessionError> {
+        let query = self
+            .workbook
+            .queries
+            .iter_mut()
+            .find(|query| &query.id == id)
+            .ok_or_else(|| SessionError::UnknownQuery(id.clone()))?;
+        query.sql = sql.to_owned();
+        Ok(())
+    }
+
+    /// Removes a query.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SessionError::UnknownQuery`] when the identifier is not in the workbook.
+    pub fn remove_query(&mut self, id: &QueryId) -> Result<(), SessionError> {
+        let before = self.workbook.queries.len();
+        self.workbook.queries.retain(|query| &query.id != id);
+        if self.workbook.queries.len() == before {
+            return Err(SessionError::UnknownQuery(id.clone()));
+        }
+        Ok(())
+    }
+
+    /// Rejects a query name that is blank or already taken.
+    fn check_query_name(&self, name: &str, except: Option<&QueryId>) -> Result<(), SessionError> {
+        let taken = self
+            .workbook
+            .queries
+            .iter()
+            .any(|query| Some(&query.id) != except && query.name.eq_ignore_ascii_case(name));
+        if taken {
+            return Err(SessionError::DuplicateQueryName(name.to_owned()));
+        }
+        Ok(())
+    }
+
+    fn unique_query_id(&self) -> QueryId {
+        let mut index = 1;
+        loop {
+            let id = QueryId::new(format!("query_{index}"));
+            if !self.workbook.queries.iter().any(|query| query.id == id) {
+                return id;
+            }
+            index += 1;
+        }
+    }
+
     /// Adds a parameter and returns its identifier.
     ///
     /// # Errors
@@ -2450,9 +2557,13 @@ impl Session {
         }
     }
 
-    /// Saves the workbook and an extract of its data to a `.scz`.
-    pub fn save(&mut self, path: &Path) -> Result<(), SessionError> {
-        let mut scz = Scz::new(self.workbook.clone());
+    /// Saves the workbook and an extract of its data to a project directory.
+    ///
+    /// The directory is created when it does not exist. Each model, worksheet and report becomes
+    /// its own file, so a save touches only what changed; the extracts go to `data/`, which the
+    /// project's `.gitignore` excludes.
+    pub fn save(&mut self, dir: &Path) -> Result<(), SessionError> {
+        let mut project = Project::new(self.workbook.clone());
         for model in &self.workbook.models {
             for table in &model.tables {
                 let tmp = temp_path(&table.name);
@@ -2467,20 +2578,30 @@ impl Session {
                     )],
                 )?;
                 let bytes = std::fs::read(&tmp)?;
-                scz = scz.with_extract(table.name.clone(), bytes);
+                project = project.with_extract(table.name.clone(), bytes);
                 std::fs::remove_file(&tmp).ok();
             }
         }
-        scz.save(path)?;
+        project.save(dir)?;
         Ok(())
     }
 
-    /// Opens a `.scz`, registering its extracts and rebuilding the scene.
+    /// Writes a single-file `.scz` holding the document and no extracted data.
+    ///
+    /// This is the export for sharing a workbook without its data: a bug report, a template, or a
+    /// definition someone opens in another build.
+    pub fn export_scz(&self, path: &Path) -> Result<(), SessionError> {
+        Project::new(self.workbook.clone())
+            .export_scz(path)
+            .map_err(SessionError::from)
+    }
+
+    /// Opens a project directory or a single-file `.scz`, registering its extracts.
     pub fn open(&mut self, path: &Path) -> Result<(), SessionError> {
-        let scz = Scz::open(path)?;
+        let project = open_any(path)?;
         let engine = Engine::open()?;
 
-        for (table, bytes) in scz.extracts() {
+        for (table, bytes) in project.extracts() {
             let tmp = temp_path(table);
             std::fs::write(&tmp, bytes)?;
             engine.register(table, &tmp, SourceFormat::Parquet)?;
@@ -2488,7 +2609,7 @@ impl Session {
         }
 
         self.engine = engine;
-        self.workbook = scz.into_workbook();
+        self.workbook = project.into_workbook();
         self.active = 0;
         self.source = None;
         self.live = None;
@@ -2921,6 +3042,15 @@ pub enum SessionError {
     /// A parameter name was blank.
     #[error("a parameter name cannot be empty")]
     EmptyParameterName,
+    /// A query name was blank.
+    #[error("a query name cannot be empty")]
+    EmptyQueryName,
+    /// Another query already uses this name.
+    #[error("a query named '{0}' already exists")]
+    DuplicateQueryName(String),
+    /// The query is not in the workbook.
+    #[error("the query is not in this workbook: {0}")]
+    UnknownQuery(QueryId),
     /// Another parameter already uses this name.
     #[error("a parameter named '{0}' already exists")]
     DuplicateParameterName(String),
@@ -3166,10 +3296,10 @@ mod tests {
         session.set_field_folder(&FieldId::new("amount"), Some("Money"));
         session.set_field_hidden(&FieldId::new("units"), true);
 
-        let scz = temp("m02.scz");
-        session.save(&scz).expect("saves");
+        let project = temp("m02-project");
+        session.save(&project).expect("saves");
         let mut reopened = Session::new();
-        reopened.open(&scz).expect("opens");
+        reopened.open(&project).expect("opens");
 
         let (_, measures) = reopened.field_groups();
         let sales = measures
@@ -3185,7 +3315,93 @@ mod tests {
         assert!(units.hidden);
 
         std::fs::remove_file(&path).ok();
-        std::fs::remove_file(&scz).ok();
+        std::fs::remove_dir_all(&project).ok();
+    }
+
+    #[test]
+    fn queries_are_one_sql_file_each_and_reload_with_the_project() {
+        let path = temp("queries.csv");
+        csv(&path);
+        let mut session = Session::new();
+        session.load_file(&path, SourceFormat::Csv).expect("loads");
+
+        let top = session
+            .add_query(
+                "Top regions",
+                "SELECT region, SUM(amount) FROM sales GROUP BY region;",
+            )
+            .expect("adds a query");
+        session
+            .add_query("Totals", "SELECT SUM(amount) FROM sales;")
+            .expect("adds a second query");
+
+        let project = temp("queries-project");
+        session.save(&project).expect("saves");
+
+        assert_eq!(
+            std::fs::read_to_string(project.join("queries/Top regions.sql")).expect("sql file"),
+            "SELECT region, SUM(amount) FROM sales GROUP BY region;"
+        );
+        assert!(project.join("queries/Totals.sql").is_file());
+
+        let mut reopened = Session::new();
+        reopened.open(&project).expect("opens");
+        assert_eq!(reopened.queries().len(), 2);
+        assert_eq!(reopened.queries()[0].name, "Top regions");
+        assert_eq!(
+            reopened.queries()[0].sql,
+            "SELECT region, SUM(amount) FROM sales GROUP BY region;"
+        );
+
+        // A rename is a file rename on the next save, so git follows it.
+        reopened
+            .rename_query(&top, "Best regions")
+            .expect("renames");
+        reopened.save(&project).expect("saves again");
+        assert!(project.join("queries/Best regions.sql").is_file());
+        assert!(!project.join("queries/Top regions.sql").exists());
+
+        std::fs::remove_file(&path).ok();
+        std::fs::remove_dir_all(&project).ok();
+    }
+
+    #[test]
+    fn query_names_are_unique_and_never_blank() {
+        let (mut session, path) = loaded();
+        let id = session.add_query("Top regions", "SELECT 1;").expect("adds");
+
+        assert!(matches!(
+            session.add_query("  ", "SELECT 1;"),
+            Err(SessionError::EmptyQueryName)
+        ));
+        assert!(matches!(
+            session.add_query("top REGIONS", "SELECT 1;"),
+            Err(SessionError::DuplicateQueryName(name)) if name == "top REGIONS"
+        ));
+        session
+            .add_query("Totals", "SELECT 2;")
+            .expect("adds a second query");
+        assert!(matches!(
+            session.rename_query(&id, "TOTALS"),
+            Err(SessionError::DuplicateQueryName(_))
+        ));
+        assert!(matches!(
+            session.rename_query(&QueryId::new("missing"), "Other"),
+            Err(SessionError::UnknownQuery(_))
+        ));
+        assert!(matches!(
+            session.remove_query(&QueryId::new("missing")),
+            Err(SessionError::UnknownQuery(_))
+        ));
+
+        // A query may keep its own name when renamed to itself.
+        session
+            .rename_query(&id, "Top regions")
+            .expect("keeps its name");
+        session.set_query_sql(&id, "SELECT 2;").expect("edits");
+        assert_eq!(session.queries()[0].sql, "SELECT 2;");
+
+        std::fs::remove_file(&path).ok();
     }
 
     #[test]
@@ -3646,7 +3862,7 @@ mod tests {
                 .collect::<Vec<_>>()
         );
 
-        let sample = temp("sample.scz");
+        let sample = temp("sample-project");
         session.save(&sample).expect("saves the sample");
         let mut reopened = Session::new();
         reopened.open(&sample).expect("opens the sample");
@@ -3659,7 +3875,7 @@ mod tests {
         assert_eq!(session.worksheet_count(), 1, "the sample is replaced");
         assert_eq!(session.workbook().models.len(), 1);
 
-        std::fs::remove_file(&sample).ok();
+        std::fs::remove_dir_all(&sample).ok();
         std::fs::remove_file(&csv).ok();
     }
 
@@ -3910,28 +4126,49 @@ mod tests {
     fn saving_and_reopening_round_trips() {
         let path = temp("roundtrip.csv");
         csv(&path);
-        let scz_path = temp("roundtrip.scz");
+        let project = temp("roundtrip-project");
 
         let mut session = Session::new();
         session.load_file(&path, SourceFormat::Csv).expect("loads");
         session.assign(Shelf::X, &FieldId::new("region"));
         session.assign(Shelf::Y, &FieldId::new("amount"));
-        session.save(&scz_path).expect("saves");
+        session.save(&project).expect("saves");
+
+        // A project is a folder of files, not one archive.
+        assert!(project.is_dir(), "a project is a directory");
+        assert!(project.join("project.json").is_file());
+        assert!(project.join("models").is_dir());
+        assert!(project.join("worksheets").is_dir());
+        assert!(project.join("data").is_dir());
+        assert!(
+            std::fs::read_to_string(project.join(".gitignore"))
+                .expect("gitignore")
+                .contains("/data/"),
+            "the project excludes its extracts from git"
+        );
 
         let mut reopened = Session::new();
-        reopened.open(&scz_path).expect("opens");
+        reopened.open(&project).expect("opens");
         assert_eq!(reopened.workbook().models.len(), 1);
+        assert_eq!(
+            reopened.workbook().worksheets[0]
+                .encoding
+                .x
+                .as_ref()
+                .map(|c| c.field.clone()),
+            Some(FieldId::new("region"))
+        );
         assert!(reopened.scene().is_some());
 
         std::fs::remove_file(&path).ok();
-        std::fs::remove_file(&scz_path).ok();
+        std::fs::remove_dir_all(&project).ok();
     }
 
     #[test]
     fn a_report_outlives_a_deleted_worksheet_through_save_and_reopen() {
         let path = temp("outlive.csv");
         csv(&path);
-        let scz_path = temp("outlive.scz");
+        let project = temp("outlive-project");
 
         let mut session = Session::new();
         session.load_file(&path, SourceFormat::Csv).expect("loads");
@@ -3953,17 +4190,17 @@ mod tests {
         assert_eq!(session.reports()[0].elements.len(), 1);
 
         // Saving and reopening must not reject the dangling reference (T05).
-        session.save(&scz_path).expect("saves");
+        session.save(&project).expect("saves");
         let mut reopened = Session::new();
         reopened
-            .open(&scz_path)
+            .open(&project)
             .expect("a dangling reference must not block reopen");
         assert_eq!(reopened.reports()[0].elements.len(), 1);
         // The element resolves to a placeholder (an error to draw), not a lost report.
         assert!(reopened.scene_for(&worksheet, (200.0, 150.0)).is_err());
 
         std::fs::remove_file(&path).ok();
-        std::fs::remove_file(&scz_path).ok();
+        std::fs::remove_dir_all(&project).ok();
     }
 
     fn agg_fixture() -> (Session, PathBuf) {

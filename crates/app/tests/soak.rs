@@ -33,7 +33,7 @@ fn twenty_thousand_chart_rebuilds_stay_within_the_memory_budget() {
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(20_000);
-    let (mut session, parquet, scz) = setup();
+    let (mut session, parquet, project) = setup();
     let warm = (cycles / 2).max(1);
 
     for index in 0..warm {
@@ -42,7 +42,7 @@ fn twenty_thousand_chart_rebuilds_stay_within_the_memory_budget() {
             render(&session);
         }
         if index.is_multiple_of(2_000) {
-            save_and_reopen(&mut session, &scz);
+            save_and_reopen(&mut session, &project);
         }
     }
     let baseline = resident_kb().expect("samples memory");
@@ -54,7 +54,7 @@ fn twenty_thousand_chart_rebuilds_stay_within_the_memory_budget() {
             render(&session);
         }
         if index.is_multiple_of(2_000) {
-            save_and_reopen(&mut session, &scz);
+            save_and_reopen(&mut session, &project);
         }
         if index.is_multiple_of(500) {
             peak = peak.max(resident_kb().unwrap_or(0));
@@ -62,7 +62,7 @@ fn twenty_thousand_chart_rebuilds_stay_within_the_memory_budget() {
     }
     peak = peak.max(resident_kb().unwrap_or(0));
     report_and_assert("20,000-cycle stress", baseline, peak, started.elapsed());
-    cleanup(&parquet, &scz);
+    cleanup(&parquet, &project);
 }
 
 #[test]
@@ -72,7 +72,7 @@ fn a_two_hour_intermittent_session_stays_within_the_memory_budget() {
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(7_200);
-    let (mut session, parquet, scz) = setup();
+    let (mut session, parquet, project) = setup();
     let total = Duration::from_secs(seconds);
     let started = Instant::now();
     let warmup = Duration::from_secs((seconds / 2).min(600));
@@ -105,7 +105,7 @@ fn a_two_hour_intermittent_session_stays_within_the_memory_budget() {
             std::thread::sleep(Duration::from_secs(1));
         }
         if Instant::now() >= next_save && started.elapsed() < total {
-            save_and_reopen(&mut session, &scz);
+            save_and_reopen(&mut session, &project);
             next_save = Instant::now() + Duration::from_secs(600);
         }
     }
@@ -118,7 +118,7 @@ fn a_two_hour_intermittent_session_stays_within_the_memory_budget() {
         peak,
         started.elapsed(),
     );
-    cleanup(&parquet, &scz);
+    cleanup(&parquet, &project);
 }
 
 fn setup() -> (Session, std::path::PathBuf, std::path::PathBuf) {
@@ -127,7 +127,7 @@ fn setup() -> (Session, std::path::PathBuf, std::path::PathBuf) {
         .expect("clock")
         .as_nanos();
     let parquet = std::env::temp_dir().join(format!("slickbi-soak-{stamp}.parquet"));
-    let scz = std::env::temp_dir().join(format!("slickbi-soak-{stamp}.scz"));
+    let project = std::env::temp_dir().join(format!("slickbi-soak-{stamp}"));
     {
         let engine = Engine::open().expect("opens");
         engine
@@ -144,7 +144,7 @@ fn setup() -> (Session, std::path::PathBuf, std::path::PathBuf) {
         .expect("loads the fixture");
     session.assign(Shelf::X, &FieldId::new("region"));
     session.assign(Shelf::Y, &FieldId::new("amount"));
-    (session, parquet, scz)
+    (session, parquet, project)
 }
 
 fn render(session: &Session) {
@@ -153,10 +153,10 @@ fn render(session: &Session) {
     assert!(png.len() > 100, "the PNG has content");
 }
 
-fn save_and_reopen(session: &mut Session, scz: &std::path::Path) {
-    session.save(scz).expect("saves the workbook");
+fn save_and_reopen(session: &mut Session, project: &std::path::Path) {
+    session.save(project).expect("saves the workbook");
     let mut reopened = Session::new();
-    reopened.open(scz).expect("reopens the saved workbook");
+    reopened.open(project).expect("reopens the saved workbook");
     assert!(reopened.scene().is_some(), "the reopened chart builds");
 }
 
@@ -188,7 +188,7 @@ fn resident_kb() -> Option<u64> {
     String::from_utf8_lossy(&output.stdout).trim().parse().ok()
 }
 
-fn cleanup(parquet: &std::path::Path, scz: &std::path::Path) {
+fn cleanup(parquet: &std::path::Path, project: &std::path::Path) {
     std::fs::remove_file(parquet).ok();
-    std::fs::remove_file(scz).ok();
+    std::fs::remove_dir_all(project).ok();
 }

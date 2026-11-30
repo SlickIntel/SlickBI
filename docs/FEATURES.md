@@ -113,7 +113,7 @@ that needs different data is a forked worksheet.
 | R03 | Move, resize and reorder elements | F | 0.1.0 | done |
 | R04 | Text and markdown elements | F | 0.1.0 | done |
 | R05 | Per-element presentation overrides: title, legend, axes, padding, border | F | 0.1.0 | done |
-| R06 | Cross-filtering between report elements | F | 0.1.0 | planned |
+| R06 | Cross-filtering between report elements | F | 0.1.0 | done |
 | R07 | Report-level filters | F | 0.1.4 | planned |
 | R08 | Page setup: size, margins, header, footer, page numbers | F | 0.1.4 | planned |
 | R09 | Print reports with pagination | F | 0.1.4 | planned |
@@ -197,6 +197,8 @@ leaving the machine on our behalf.
 | O04 | Versioning and migration policy | F | 0.1.0 | done |
 | O05 | Format changelog | F | 0.1.4 | planned |
 | O06 | Reference reader: a small sample that opens `.scz` without SlickBI | F | 0.2.0 | planned |
+| O07 | Git-friendly project directory: a manifest plus one JSON file per model, worksheet and report, and extracts excluded from git | F | 0.1.0 | done |
+| O08 | Custom SQL queries kept as named `.sql` files and reloaded with the project (stored, not run) | F | 0.1.0 | done |
 
 ## Platform, UX and delivery
 

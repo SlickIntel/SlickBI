@@ -20,7 +20,7 @@ use slickbi_model::Model;
 use slickbi_planner::{PlanOptions, plan};
 use slickbi_scene::Scene;
 use slickbi_spec::{ChartElement, Workbook, Worksheet};
-use slickbi_workbook::Scz;
+use slickbi_workbook::{Project, open_any};
 use thiserror::Error;
 
 /// How a query result is printed.
@@ -32,13 +32,13 @@ pub enum OutputFormat {
     Csv,
 }
 
-/// Validates that a `.scz` opens and its document is well-formed.
+/// Validates that a project directory or a `.scz` opens and its document is well-formed.
 ///
 /// # Errors
 ///
 /// Returns [`CliError`] when the archive or document is malformed, or the version is unsupported.
 pub fn validate(path: &Path) -> Result<(), CliError> {
-    Scz::open(path).map(|_| ()).map_err(CliError::from)
+    open_any(path).map(|_| ()).map_err(CliError::from)
 }
 
 /// Prints the JSON Schema for a workbook, generated from the document types.
@@ -62,8 +62,8 @@ pub fn schema() -> Result<String, CliError> {
 /// Returns [`CliError`] when the workbook cannot be opened, a worksheet is missing, or a worksheet
 /// cannot be planned.
 pub fn compile(path: &Path, worksheet: Option<&str>) -> Result<String, CliError> {
-    let scz = Scz::open(path)?;
-    let workbook = scz.workbook();
+    let project = open_any(path)?;
+    let workbook = project.workbook();
     let worksheets = select_worksheets(workbook, worksheet)?;
 
     let mut out = String::new();
@@ -83,8 +83,8 @@ pub fn compile(path: &Path, worksheet: Option<&str>) -> Result<String, CliError>
 ///
 /// Returns [`CliError`] when the workbook cannot be opened.
 pub fn inspect(path: &Path) -> Result<String, CliError> {
-    let scz = Scz::open(path)?;
-    let workbook = scz.workbook();
+    let project = open_any(path)?;
+    let workbook = project.workbook();
 
     let mut out = String::new();
     out.push_str(&format!("{}\n", workbook.meta.name));
@@ -118,7 +118,8 @@ pub fn inspect(path: &Path) -> Result<String, CliError> {
 
 /// Runs the planned query for a worksheet and returns the printed result.
 ///
-/// The tables the worksheet reads must be embedded in the `.scz` as Parquet extracts; a table
+/// The tables the worksheet reads must be embedded as Parquet extracts (in the project's
+/// `data/` or inside a `.scz`); a table
 /// without an extract is reported rather than left to fail deep in the engine.
 ///
 /// # Errors
@@ -126,15 +127,15 @@ pub fn inspect(path: &Path) -> Result<String, CliError> {
 /// Returns [`CliError`] for an unopenable workbook, a missing worksheet, a missing extract, a
 /// planning failure, or an engine error.
 pub fn query(path: &Path, worksheet: &str, format: OutputFormat) -> Result<String, CliError> {
-    let scz = Scz::open(path)?;
-    let workbook = scz.workbook();
+    let project = open_any(path)?;
+    let workbook = project.workbook();
     let worksheet = find_worksheet(workbook, worksheet)?;
 
     let model = model_for(workbook, worksheet)?;
-    ensure_extracts(&scz, &model)?;
+    ensure_extracts(&project, &model)?;
 
     let engine = Engine::open()?;
-    let temp_files = register_extracts(&engine, &scz)?;
+    let temp_files = register_extracts(&engine, &project)?;
 
     let query = plan(&model, worksheet, &plan_options(workbook))?;
     let result = engine.execute(&query.sql, &query.params)?;
@@ -211,14 +212,14 @@ pub fn render_svg(
 
 /// Plans, executes and builds the scene for one worksheet's embedded extract.
 fn load_scene(path: &Path, worksheet: &str, size: (f32, f32)) -> Result<Scene, CliError> {
-    let scz = Scz::open(path)?;
-    let workbook = scz.workbook();
+    let project = open_any(path)?;
+    let workbook = project.workbook();
     let worksheet = find_worksheet(workbook, worksheet)?;
     let model = model_for(workbook, worksheet)?;
-    ensure_extracts(&scz, &model)?;
+    ensure_extracts(&project, &model)?;
 
     let engine = Engine::open()?;
-    let temp_files = register_extracts(&engine, &scz)?;
+    let temp_files = register_extracts(&engine, &project)?;
     let scene = scene_for(
         &engine,
         workbook,
@@ -289,8 +290,8 @@ fn render_report_impl(
     scale: f32,
     watermark: bool,
 ) -> Result<(), CliError> {
-    let scz = Scz::open(path)?;
-    let workbook = scz.workbook();
+    let project = open_any(path)?;
+    let workbook = project.workbook();
     let report = workbook
         .reports
         .iter()
@@ -298,7 +299,7 @@ fn render_report_impl(
         .ok_or_else(|| CliError::ReportNotFound(report.to_owned()))?;
 
     let engine = Engine::open()?;
-    let temp_files = register_extracts(&engine, &scz)?;
+    let temp_files = register_extracts(&engine, &project)?;
 
     // Build every chart scene first, so the layers can borrow them without the vector moving.
     let mut scenes: Vec<Option<Scene>> = Vec::with_capacity(report.elements.len());
@@ -314,7 +315,7 @@ fn render_report_impl(
                     continue;
                 };
                 let model = model_for(workbook, worksheet)?;
-                ensure_extracts(&scz, &model)?;
+                ensure_extracts(&project, &model)?;
                 let layout = chart_layout(element, chart, worksheet);
                 let options = slickbi_scene::SceneOptions {
                     show_axes: chart.overrides.show_axes.unwrap_or(true),
@@ -505,9 +506,9 @@ fn plan_options(workbook: &Workbook) -> PlanOptions {
     }
 }
 
-fn ensure_extracts(scz: &Scz, model: &Model) -> Result<(), CliError> {
+fn ensure_extracts(project: &Project, model: &Model) -> Result<(), CliError> {
     for table in model.tables() {
-        if scz.extract(&table.name).is_none() {
+        if project.extract(&table.name).is_none() {
             return Err(CliError::TableHasNoExtract(table.name.clone()));
         }
     }
@@ -515,11 +516,11 @@ fn ensure_extracts(scz: &Scz, model: &Model) -> Result<(), CliError> {
 }
 
 /// Registers every embedded extract as a table, returning the temp files to clean up later.
-fn register_extracts(engine: &Engine, scz: &Scz) -> Result<Vec<PathBuf>, CliError> {
+fn register_extracts(engine: &Engine, project: &Project) -> Result<Vec<PathBuf>, CliError> {
     // A per-call suffix keeps concurrent imports in one process from sharing a temp file.
     static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let mut temp_files = Vec::new();
-    for (table, bytes) in scz.extracts() {
+    for (table, bytes) in project.extracts() {
         let unique = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!(
             "slickbi-extract-{}-{unique}-{}.parquet",
@@ -705,7 +706,7 @@ fn path_arg(args: &[String]) -> Result<PathBuf, CliError> {
     args.iter()
         .find(|arg| !arg.starts_with("--"))
         .map(PathBuf::from)
-        .ok_or_else(|| usage_error("a .scz path is required"))
+        .ok_or_else(|| usage_error("a project directory or .scz path is required"))
 }
 
 fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
@@ -731,14 +732,16 @@ slickbi — the SlickBI desktop application and command line
 
 Usage:
   slickbi                         open the desktop application
-  slickbi validate FILE.scz
-  slickbi compile  FILE.scz [--worksheet <id|name>]
-  slickbi inspect  FILE.scz
+  slickbi validate PROJECT
+  slickbi compile  PROJECT [--worksheet <id|name>]
+  slickbi inspect  PROJECT
   slickbi schema
-  slickbi query    FILE.scz --worksheet <id|name> [--format table|csv]
-  slickbi render   FILE.scz --worksheet <id|name> --out chart.png [--width 800 --height 600]
+  slickbi query    PROJECT --worksheet <id|name> [--format table|csv]
+  slickbi render   PROJECT --worksheet <id|name> --out chart.png [--width 800 --height 600]
                                   [--print (Pro) --scale 2] [--svg (Pro)]
-  slickbi render-report FILE.scz --report <id|name> --out report.png [--scale 1]
+  slickbi render-report PROJECT --report <id|name> --out report.png [--scale 1]
+
+PROJECT is a project folder, or a single-file .scz workbook.
 "
     .to_owned()
 }
@@ -746,7 +749,7 @@ Usage:
 /// Anything that can go wrong while running a command.
 #[derive(Debug, Error)]
 pub enum CliError {
-    /// The `.scz` could not be opened or read.
+    /// The project directory or `.scz` could not be opened or read.
     #[error("{0}")]
     Workbook(#[from] slickbi_workbook::WorkbookError),
     /// A model could not be resolved.

@@ -5425,6 +5425,8 @@ dependencies = [
 name = "slickbi-workbook"
 version = "0.0.1"
 dependencies = [
+ "serde",
+ "serde_json",
  "slickbi-spec",
  "thiserror 2.0.21",
  "zip 9.8.2",

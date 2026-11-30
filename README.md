@@ -4,7 +4,7 @@ A desktop application for visual data analysis on Windows, macOS and Linux.
 
 Connect a file or a database. Drag fields onto shelves. Build a chart, then another, each on its
 own tab. Compose the charts into a styled report that stays current when the charts change. Save
-everything to your own disk.
+everything to your own disk, as a project folder of JSON, SQL and data files you can track in git.
 
 [![BuyMeACoffee](https://raw.githubusercontent.com/pachadotdev/buymeacoffee-badges/main/bmc-yellow.svg)](https://buymeacoffee.com/darkfoam)
 
@@ -54,7 +54,7 @@ binary inside it as `slickbi` in `/usr/local/bin` or `~/.local/bin`.
 
 ```
 slickbi                      # open the desktop application
-slickbi validate report.scz  # or a command; see slickbi --help
+slickbi validate MyProject     # a project folder, or a .scz; see slickbi --help
 ```
 
 `cargo xtask ci` alone runs the format, lint, boundary and test gate, and the tests run the CLI

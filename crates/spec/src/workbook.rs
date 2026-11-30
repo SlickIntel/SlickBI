@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::chart::{Scalar, Worksheet};
-use crate::ids::{FieldId, ParamId, WorkbookId, WorksheetId};
+use crate::ids::{FieldId, ParamId, QueryId, WorkbookId, WorksheetId};
 use crate::model::{Connection, DataModel, DataType, FieldSource};
 use crate::report::Report;
 
@@ -15,7 +15,9 @@ use crate::report::Report;
 ///
 /// Bumped only with a migration in [`crate::Workbook::load_str`]'s path and a fixture that proves
 /// the previous version still opens.
-pub const FORMAT_VERSION: u32 = 1;
+///
+/// Version 2 added [`NamedQuery`]: user-authored SQL stored with the project.
+pub const FORMAT_VERSION: u32 = 2;
 
 /// Descriptive information about a workbook.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -108,6 +110,23 @@ pub struct Parameter {
     pub value: Scalar,
 }
 
+/// A SQL query the author wrote, stored with the project but never run on its own.
+///
+/// The query is a document: SlickBI keeps it, shows it and saves it, and only a future explicit
+/// run executes it against the engine. Storing it in the workbook is what lets a project directory
+/// keep each query as its own `.sql` file that git can diff and blame.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NamedQuery {
+    /// Identifier of this query.
+    pub id: QueryId,
+    /// The name the author gave it. Unique within a workbook.
+    pub name: String,
+    /// The SQL text, exactly as the author typed it.
+    #[serde(default)]
+    pub sql: String,
+}
+
 /// A complete workbook: the single source of truth for everything the application shows.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -133,6 +152,9 @@ pub struct Workbook {
     /// Named values that calculations and filters can read.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parameters: Vec<Parameter>,
+    /// SQL queries the author wrote and saved with the workbook.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub queries: Vec<NamedQuery>,
     /// The default theme.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme: Option<Theme>,
@@ -150,6 +172,7 @@ impl Workbook {
             worksheets: Vec::new(),
             reports: Vec::new(),
             parameters: Vec::new(),
+            queries: Vec::new(),
             theme: Some(Theme::light()),
         }
     }
@@ -210,6 +233,24 @@ impl Workbook {
         ensure_ids("worksheet", self.worksheets.iter().map(|w| w.id.as_str()))?;
         ensure_ids("report", self.reports.iter().map(|r| r.id.as_str()))?;
         ensure_ids("parameter", self.parameters.iter().map(|p| p.id.as_str()))?;
+        ensure_ids("query", self.queries.iter().map(|q| q.id.as_str()))?;
+
+        // Query names become file names in a project directory, so two names that differ only in
+        // case would collide on the default macOS and Windows filesystems.
+        let mut query_names: HashSet<String> = HashSet::new();
+        for query in &self.queries {
+            if query.name.trim().is_empty() {
+                return Err(ValidationError::EmptyName {
+                    entity: "query",
+                    id: query.id.to_string(),
+                });
+            }
+            if !query_names.insert(query.name.trim().to_lowercase()) {
+                return Err(ValidationError::DuplicateQueryName {
+                    name: query.name.clone(),
+                });
+            }
+        }
 
         let mut parameter_names = HashSet::new();
         for parameter in &self.parameters {
@@ -409,14 +450,38 @@ impl Workbook {
 /// Migrates a document from `found` to [`FORMAT_VERSION`].
 ///
 /// Every future version adds one pure step here and a fixture proving the previous version still
-/// opens with identical semantics (O04). Today the only version is the current one, so this is the
-/// identity, and any other version is refused before a field is read.
-fn migrate(value: serde_json::Value, found: u32) -> Result<serde_json::Value, FormatError> {
-    if found != FORMAT_VERSION {
+/// opens with identical semantics (O04).
+fn migrate(mut value: serde_json::Value, found: u32) -> Result<serde_json::Value, FormatError> {
+    if found > FORMAT_VERSION {
         return Err(FormatError::UnsupportedVersion {
             found,
             supported: FORMAT_VERSION,
         });
+    }
+    if found < 1 {
+        return Err(FormatError::UnsupportedVersion {
+            found,
+            supported: FORMAT_VERSION,
+        });
+    }
+    match found {
+        // 1 → 2: a workbook gained `queries`. A version 1 document has none, and the field
+        // defaults to an empty list, so the step only stamps the new version.
+        1 => {
+            if let Some(object) = value.as_object_mut() {
+                object.insert(
+                    "format_version".to_owned(),
+                    serde_json::Value::from(FORMAT_VERSION),
+                );
+            }
+        }
+        2 => {}
+        other => {
+            return Err(FormatError::UnsupportedVersion {
+                found: other,
+                supported: FORMAT_VERSION,
+            });
+        }
     }
     Ok(value)
 }
@@ -555,6 +620,12 @@ pub enum ValidationError {
         worksheet: String,
         /// The missing parameter.
         parameter: String,
+    },
+    /// Two queries share a name.
+    #[error("two queries are named '{name}'; query names must be unique")]
+    DuplicateQueryName {
+        /// The shared name.
+        name: String,
     },
 }
 

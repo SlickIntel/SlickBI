@@ -21,7 +21,7 @@ use slickbi_spec::{
     Report, ReportId, ReportTarget, Role, SortKey, Table, TableId, TextAlign, TextElement,
     Workbook, WorkbookId, WorkbookMeta, Worksheet,
 };
-use slickbi_workbook::Scz;
+use slickbi_workbook::{Project, Scz};
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
@@ -379,6 +379,43 @@ fn svg_export_requires_pro() {
         "the category labels are in the document"
     );
     std::fs::remove_file(&out).ok();
+}
+
+#[test]
+fn a_project_folder_compiles_queries_and_renders_like_a_scz() {
+    let parquet = temp_file("project-sales.parquet");
+    let engine = Engine::open().expect("opens");
+    engine
+        .execute(
+            "COPY (SELECT * FROM (VALUES ('EMEA', 10.5::DOUBLE), ('APAC', 4.0::DOUBLE)) \
+             t(region, amount)) TO ? (FORMAT PARQUET)",
+            &[ParamValue::Text(parquet.to_string_lossy().into_owned())],
+        )
+        .expect("writes extract");
+    let extract = std::fs::read(&parquet).expect("reads extract");
+
+    let dir = temp_file("project");
+    Project::new(sales_workbook())
+        .with_extract("sales", extract)
+        .save(&dir)
+        .expect("saves the project");
+
+    validate(&dir).expect("the project validates");
+    let summary = inspect(&dir).expect("inspects");
+    assert!(summary.contains("model 'Sales'"), "got {summary}");
+    let sql = compile(&dir, Some("Revenue by region")).expect("compiles");
+    assert!(sql.contains("sum(\"sales\".\"amount\")"), "got {sql}");
+
+    let rows = query(&dir, "Revenue by region", OutputFormat::Csv).expect("queries");
+    assert!(rows.contains("EMEA"), "got {rows}");
+
+    let png = temp_file("project-chart.png");
+    render_preview(&dir, "Revenue by region", &png, (400.0, 300.0)).expect("renders");
+    assert!(std::fs::metadata(&png).expect("png exists").len() > 100);
+
+    std::fs::remove_file(&parquet).ok();
+    std::fs::remove_file(&png).ok();
+    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]

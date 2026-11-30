@@ -1,21 +1,17 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
-//! The `.scz` workbook container.
+//! SlickBI's two containers: the project directory and the `.scz` archive.
 //!
-//! A `.scz` is a zip archive that holds one [`Workbook`] document plus the data it needs to be
-//! self-contained. The layout is:
-//!
-//! ```text
-//! workbook.json        the document, in the versioned JSON format
-//! data/<table>.parquet optional extracts, one per table, named after the table
-//! thumbs/<id>.png      optional previews (written from 0.0.2)
-//! ```
+//! A project is a directory of files ([`Project`]), one per model, worksheet, report and query, so
+//! that a workbook can be reviewed in git. A `.scz` ([`Scz`]) is the single-file form: a zip with
+//! one document and the extracts it needs. SlickBI saves projects, reads both, and exports a
+//! `.scz` without data for sharing a definition.
 //!
 //! The document is the single source of truth for everything the application shows; the extracts
-//! are read-only snapshots of source data, so a workbook can reopen without the original files.
-//! Nothing else may live in the archive, and opening refuses a document written by a newer
-//! format, so a `.scz` is never partially loaded.
+//! are read-only snapshots of source data, so a project can reopen without the original files.
+//! Opening refuses a document written by a newer format, so neither container is ever partially
+//! loaded.
 //!
 //! The document is serialised by [`slickbi_spec`], which owns the format, the version and the
 //! invariants. This crate only packages and unpacks it.
@@ -25,10 +21,14 @@ use std::fs::File;
 use std::io::{Cursor, Read, Seek, Write};
 use std::path::Path;
 
-use slickbi_spec::{FormatError, Workbook};
+use slickbi_spec::{FormatError, ValidationError, Workbook};
 use thiserror::Error;
 use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
+
+mod project;
+
+pub use project::{PROJECT_FILE, PROJECT_GITIGNORE, PROJECT_KIND, Project, open_any};
 
 /// The name of the entry that holds the workbook document.
 pub const WORKBOOK_ENTRY: &str = "workbook.json";
@@ -65,6 +65,16 @@ impl Scz {
     /// The document, consuming the container.
     pub fn into_workbook(self) -> Workbook {
         self.workbook
+    }
+
+    /// The embedded extracts, consuming the container.
+    pub fn into_extracts(self) -> BTreeMap<String, Vec<u8>> {
+        self.extracts
+    }
+
+    /// The document and its extracts, consuming the container.
+    pub fn into_parts(self) -> (Workbook, BTreeMap<String, Vec<u8>>) {
+        (self.workbook, self.extracts)
     }
 
     /// The Parquet bytes for a table, if the workbook embeds them.
@@ -191,6 +201,23 @@ pub enum WorkbookError {
     /// An extract entry is outside `data/` or malformed.
     #[error("the .scz archive has an invalid entry: '{0}'")]
     InvalidEntry(String),
+    /// The directory is not a SlickBI project.
+    #[error("'{}' is not a SlickBI project: it has no {PROJECT_FILE}", .0.display())]
+    NotAProject(std::path::PathBuf),
+    /// A part path in the manifest would leave the project directory.
+    #[error("the project manifest names a file outside the project: '{0}'")]
+    InvalidPartPath(String),
+    /// A project part is not the document it claims to be.
+    #[error("project file '{path}' is not valid: {source}")]
+    InvalidPart {
+        /// The part's path, relative to the project.
+        path: String,
+        /// Why it could not be read.
+        source: serde_json::Error,
+    },
+    /// The assembled document breaks an invariant.
+    #[error("workbook is invalid: {0}")]
+    Invalid(#[from] ValidationError),
 }
 
 #[cfg(test)]

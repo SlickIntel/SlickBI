@@ -1036,6 +1036,30 @@
         }
       ]
     },
+    "NamedQuery": {
+      "additionalProperties": false,
+      "description": "A SQL query the author wrote, stored with the project but never run on its own.\n\nThe query is a document: SlickBI keeps it, shows it and saves it, and only a future explicit\nrun executes it against the engine. Storing it in the workbook is what lets a project directory\nkeep each query as its own `.sql` file that git can diff and blame.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/QueryId",
+          "description": "Identifier of this query."
+        },
+        "name": {
+          "description": "The name the author gave it. Unique within a workbook.",
+          "type": "string"
+        },
+        "sql": {
+          "default": "",
+          "description": "The SQL text, exactly as the author typed it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
     "Orientation": {
       "description": "Which way a print page faces.",
       "oneOf": [
@@ -1226,6 +1250,10 @@
         "value"
       ],
       "type": "object"
+    },
+    "QueryId": {
+      "description": "Identifies a user-authored SQL query.",
+      "type": "string"
     },
     "Rect": {
       "additionalProperties": false,
@@ -2100,6 +2128,13 @@
       "description": "Named values that calculations and filters can read.",
       "items": {
         "$ref": "#/$defs/Parameter"
+      },
+      "type": "array"
+    },
+    "queries": {
+      "description": "SQL queries the author wrote and saved with the workbook.",
+      "items": {
+        "$ref": "#/$defs/NamedQuery"
       },
       "type": "array"
     },

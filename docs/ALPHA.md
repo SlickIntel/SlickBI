@@ -44,8 +44,11 @@ examples. The five most recent workbooks are listed and persist between launches
 4. Try **Household ledger → Money this month**, then change the **Category choice** parameter.
 5. **Start → New report**, drop a CSV or connect a database, and build your own chart.
 
-A report is a workbook (`.scz`). **Save** overwrites the open workbook; **Save as…** chooses a new
-file. Recent workbooks are remembered.
+A report is a **project folder**. **Save** writes the open project; **Save as…** chooses a folder
+(create one in the dialog). A project holds JSON files for the models, charts and reports, one
+`.sql` file per query, and its data in `data/`, which the project's `.gitignore` keeps out of git.
+Share a workbook without its data with **Export → Workbook (.scz)…**; recent projects are
+remembered.
 
 ## What is in this build
 
@@ -57,6 +60,8 @@ file. Recent workbooks are remembered.
 - Calculations, aggregations, parameters, filters, sorts, limits and report cross-filtering.
 - Reports with Present and Edit modes, paper sizes, drag-and-drop placement and resizing,
   per-element overrides, full-screen presentation, and CSV/Parquet/PNG export.
+- Projects saved as folders of git-friendly JSON and SQL; **Queries…** keeps custom SQL as
+  individual `.sql` files that reload with the project (they are stored, not run).
 - Database live mode with a snapshot option; the read-only Postgres path is measured.
 - Start screen, recent workbooks, diagnostics and a log.
 
@@ -68,6 +73,7 @@ file. Recent workbooks are remembered.
   filters on SQLite. Connect with **Snapshot** for those. Live is the default.
 - Relationships, joins and multi-table examples are 0.2.0.
 - Export is CSV, Parquet or PNG; PDF and SVG are 0.1.1.
+- Custom SQL is stored with the project but not executed yet.
 - There is no automatic crash reporting or telemetry.
 - The gallery loads the playable sample of each example; the full-size datasets (up to 15M rows)
   are generated separately and are not bundled in the app. The DS02 spreadsheet copies (XLSX, ODS,
