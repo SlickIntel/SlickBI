@@ -6,6 +6,8 @@ Connect a file or a database. Drag fields onto shelves. Build a chart, then anot
 own tab. Compose the charts into a styled report that stays current when the charts change. Save
 everything to your own disk.
 
+[![BuyMeACoffee](https://raw.githubusercontent.com/pachadotdev/buymeacoffee-badges/main/bmc-yellow.svg)](https://buymeacoffee.com/darkfoam)
+
 ## Status
 
 Alpha. The MVP-scope features are implemented and a macOS alpha bundle can be built with
