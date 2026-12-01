@@ -57,6 +57,18 @@ slickbi                      # open the desktop application
 slickbi validate MyProject     # a project folder, or a .scz; see slickbi --help
 ```
 
+### Build caching
+
+The build is dominated by the bundled DuckDB C++ library. `sccache` is used automatically when it
+is installed and `~/.cargo/config.toml` sets `rustc-wrapper = "sccache"`; its cache lives in the
+user's cache directory and is capped there, so it cannot fill the disk.
+
+`target/` is disposable: `cargo clean` reclaims it. The profiles in `Cargo.toml` keep it small —
+the workspace keeps line tables, dependencies carry no debug info. Without that, one build of the
+bundled DuckDB carries about 1.8 GB of debug info per artifact, and stale build hashes accumulate
+until `target/` reaches hundreds of gigabytes. Measured here: a clean rebuild with a warm cache
+takes about two minutes and leaves `target/` at roughly 9 GB.
+
 `cargo xtask ci` alone runs the format, lint, boundary and test gate, and the tests run the CLI
 entry point of the real app binary. The DMG is built by `scripts/package-macos.sh`; `build.sh` runs
 it after the gate.
