@@ -44,8 +44,9 @@ examples. The five most recent workbooks are listed and persist between launches
 4. Try **Household ledger → Money this month**, then change the **Category choice** parameter.
 5. **Start → New report**, drop a CSV or connect a database, and build your own chart.
 
-A report is a **project folder**. **Save** writes the open project; **Save as…** chooses a folder
-(create one in the dialog). A project holds JSON files for the models, charts and reports, one
+A report is a **project folder**. **Save** writes the open project. **Save as…** asks where the
+project folder goes, then for its name: `~/Documents/example-report` is created and holds every
+file. The same window offers to initialise a git repository in that new folder. A project holds JSON files for the models, charts and reports, one
 `.sql` file per query, and its data in `data/`, which the project's `.gitignore` keeps out of git.
 Share a workbook without its data with **Export → Workbook (.scz)…**; recent projects are
 remembered.

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use eframe::egui;
 use slickbi_app::{
     Appearance, FieldInfo, GitOutcome, GitState, RecentFiles, Session, Shelf, UiSettings,
-    load_ui_settings, save_ui_settings,
+    load_ui_settings, save_ui_settings, workspace_name_suggestion, workspace_path,
 };
 use slickbi_connectors::DatabaseKind;
 use slickbi_scene::{Bar, LEGEND_HEIGHT, Scene, SeriesKind, TITLE_SPACE};
@@ -147,6 +147,20 @@ enum ElementAction {
 }
 
 /// A spreadsheet waiting for the user to choose one of its sheets.
+/// The "save as" prompt: where the project goes, what it is called, and whether to keep it in git.
+struct SaveDialog {
+    /// The folder the project's own folder is created in.
+    parent: PathBuf,
+    /// The typed name of the project folder.
+    name: String,
+    /// Whether to run `git init` in the new folder.
+    initialise_git: bool,
+    /// Whether git is installed, so the checkbox can be shown or explained.
+    git_available: bool,
+    /// Why the last attempt did not save.
+    error: Option<String>,
+}
+
 struct SheetPick {
     path: PathBuf,
     kind: slickbi_connectors::SpreadsheetKind,
@@ -223,7 +237,7 @@ struct SlickBiApp {
     git_push_open: bool,
     git_push_branch: String,
     git_remote_input: String,
-    offer_git: bool,
+    save_dialog: Option<SaveDialog>,
 
     queries_open: bool,
     query_selected: Option<QueryId>,
@@ -312,7 +326,7 @@ impl SlickBiApp {
             git_push_open: false,
             git_push_branch: String::new(),
             git_remote_input: String::new(),
-            offer_git: false,
+            save_dialog: None,
             queries_open: false,
             query_selected: None,
             query_name: String::new(),
@@ -446,12 +460,8 @@ impl SlickBiApp {
         }
     }
 
-    /// Saves the workbook into a project folder and remembers it.
-    ///
-    /// After the first save into a new folder, a repository is offered; after any save into a
-    /// repository, the commit dialog opens when the user asked for it.
+    /// Saves the workbook into its project folder and remembers it.
     fn save_project(&mut self, path: PathBuf) {
-        let new_project = !path.exists();
         match self.session.save(&path) {
             Ok(()) => {
                 self.recent.remember(&path);
@@ -459,9 +469,7 @@ impl SlickBiApp {
                 self.notice = Some("Saved the project.".to_owned());
                 self.attach_git(&path);
 
-                if new_project && !self.git.is_repository() {
-                    self.offer_git = true;
-                } else if self.git.is_repository() && self.git.preferences.commit_on_save {
+                if self.git.is_repository() && self.git.preferences.commit_on_save {
                     self.open_commit_dialog();
                 }
             }
@@ -469,6 +477,23 @@ impl SlickBiApp {
                 self.report_error(format!("Could not save {}: {error}", path.display()));
             }
         }
+    }
+
+    /// Asks where a new project folder goes, then for its name.
+    fn begin_save(&mut self) {
+        let Some(parent) = rfd::FileDialog::new()
+            .set_title("Choose the folder the project folder goes in")
+            .pick_folder()
+        else {
+            return;
+        };
+        self.save_dialog = Some(SaveDialog {
+            parent,
+            name: workspace_name_suggestion(&self.session.workbook().meta.name),
+            initialise_git: true,
+            git_available: GitState::available(),
+            error: None,
+        });
     }
 
     /// Reopens the current project from disk, after a pull changed its files.
@@ -858,22 +883,16 @@ impl SlickBiApp {
             }
             if ui
                 .button("Save")
-                .on_hover_text("Save the project folder")
+                .on_hover_text("Save the project")
                 .clicked()
             {
                 match self.current_workbook.clone() {
                     Some(path) => self.save_project(path),
-                    None => {
-                        if let Some(path) = rfd::FileDialog::new().pick_folder() {
-                            self.save_project(path);
-                        }
-                    }
+                    None => self.begin_save(),
                 }
             }
-            if ui.button("Save as…").clicked()
-                && let Some(path) = rfd::FileDialog::new().pick_folder()
-            {
-                self.save_project(path);
+            if ui.button("Save as…").clicked() {
+                self.begin_save();
             }
 
             ui.add_enabled_ui(self.session.has_source(), |ui| {
@@ -2688,6 +2707,140 @@ impl SlickBiApp {
         self.parameters_open = open;
     }
 
+    /// The "save as" prompt: the project's name, the folder that will be created, and whether to
+    /// keep it in git.
+    ///
+    /// A project is a folder, so the name typed here becomes `parent/<name>/` holding every file
+    /// and, when asked for, a freshly initialised repository.
+    fn save_dialog_window(&mut self, ctx: &egui::Context) {
+        if self.save_dialog.is_none() {
+            return;
+        }
+        let mut open = true;
+        let mut save = false;
+        let mut cancel = false;
+
+        let dialog = self.save_dialog.as_mut().expect("checked above");
+        egui::Window::new("Save project as")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .default_width(480.0)
+            .show(ctx, |ui| {
+                ui.label(egui::RichText::new("In").small().weak());
+                ui.label(egui::RichText::new(dialog.parent.display().to_string()).monospace());
+                ui.add_space(6.0);
+                ui.label(egui::RichText::new("Project name").small().weak());
+                let response = ui
+                    .add(egui::TextEdit::singleline(&mut dialog.name).desired_width(f32::INFINITY));
+                let path = dialog.parent.join(dialog.name.trim());
+                ui.label(
+                    egui::RichText::new(format!("Creates {}", path.display()))
+                        .weak()
+                        .small()
+                        .monospace(),
+                );
+
+                ui.add_space(8.0);
+                if dialog.git_available {
+                    ui.checkbox(
+                        &mut dialog.initialise_git,
+                        "Initialise a git repository in the new folder",
+                    )
+                    .on_hover_text(
+                        "The project is a folder of JSON and SQL files; data/ is excluded by the \
+                         project's own .gitignore",
+                    );
+                } else {
+                    ui.label(
+                        egui::RichText::new(
+                            "git was not found, so a repository cannot be initialised now.",
+                        )
+                        .weak()
+                        .small(),
+                    );
+                }
+
+                if let Some(error) = &dialog.error {
+                    ui.add_space(6.0);
+                    ui.colored_label(egui::Color32::from_rgb(0xB0, 0x30, 0x20), error);
+                }
+
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    let enabled = !dialog.name.trim().is_empty();
+                    if ui.add_enabled(enabled, egui::Button::new("Save")).clicked() {
+                        save = true;
+                    }
+                    if ui.button("Cancel").clicked() {
+                        cancel = true;
+                    }
+                });
+
+                // Enter in the name field saves, as a name-only prompt should.
+                if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    save = true;
+                }
+            });
+
+        if cancel {
+            self.save_dialog = None;
+            return;
+        }
+        if !save {
+            if !open {
+                self.save_dialog = None;
+            }
+            return;
+        }
+
+        let Some(dialog) = self.save_dialog.take() else {
+            return;
+        };
+        let dir = match workspace_path(&dialog.parent, &dialog.name) {
+            Ok(dir) => dir,
+            Err(error) => {
+                self.save_dialog = Some(SaveDialog {
+                    error: Some(error.to_string()),
+                    ..dialog
+                });
+                return;
+            }
+        };
+        match self.session.save(&dir) {
+            Ok(()) => {
+                self.recent.remember(&dir);
+                self.current_workbook = Some(dir.clone());
+                self.attach_git(&dir);
+                self.notice = Some(format!("Saved to {}.", dir.display()));
+                if dialog.initialise_git && dialog.git_available && !self.git.is_repository() {
+                    match self.git.init() {
+                        Ok(()) => {
+                            self.notice = Some(format!(
+                                "Saved to {} and initialised a git repository.",
+                                dir.display()
+                            ));
+                        }
+                        Err(failure) => {
+                            self.report_error(format!(
+                                "Saved, but the repository could not be initialised: {failure}"
+                            ));
+                        }
+                    }
+                }
+                if self.git.is_repository() && self.git.preferences.commit_on_save {
+                    self.open_commit_dialog();
+                }
+            }
+            Err(error) => {
+                self.save_dialog = Some(SaveDialog {
+                    error: Some(error.to_string()),
+                    ..dialog
+                });
+            }
+        }
+    }
+
     /// The repository window: the branch, the changes a commit would take, the remote and the
     /// common actions. Everything that talks to the network runs on a worker thread.
     fn git_window(&mut self, ctx: &egui::Context) {
@@ -3004,50 +3157,6 @@ impl SlickBiApp {
             }
         }
         self.git_push_open = open;
-    }
-
-    /// Offers to turn a newly saved project into a repository.
-    fn git_offer_window(&mut self, ctx: &egui::Context) {
-        if !self.offer_git {
-            return;
-        }
-        let mut open = true;
-        let mut initialise = false;
-        let mut dismissed = false;
-        egui::Window::new("Keep this project in git?")
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(false)
-            .default_width(420.0)
-            .show(ctx, |ui| {
-                ui.label(
-                    "This project is a folder of JSON and SQL files. Turning it into a git \
-                     repository records its history; the data in data/ is excluded by the \
-                     project's .gitignore.",
-                );
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    if ui.button("Initialise repository").clicked() {
-                        initialise = true;
-                    }
-                    if ui.button("Not now").clicked() {
-                        dismissed = true;
-                    }
-                });
-            });
-        if dismissed {
-            open = false;
-        }
-        if initialise {
-            match self.git.init() {
-                Ok(()) => {
-                    self.notice = Some("Initialised a git repository.".to_owned());
-                    open = false;
-                }
-                Err(failure) => self.report_error(failure),
-            }
-        }
-        self.offer_git = open;
     }
 
     /// Collects finished git commands and starts a due periodic fetch.
@@ -3895,10 +4004,10 @@ impl eframe::App for SlickBiApp {
 
         if self.show_start {
             self.start_screen(ui);
+            self.save_dialog_window(ui.ctx());
             self.git_window(ui.ctx());
             self.git_commit_window(ui.ctx());
             self.git_push_window(ui.ctx());
-            self.git_offer_window(ui.ctx());
             self.sheet_window(ui.ctx());
             self.examples_window(ui.ctx());
             self.settings_window(ui.ctx());
@@ -3936,10 +4045,10 @@ impl eframe::App for SlickBiApp {
             }
         }
 
+        self.save_dialog_window(ui.ctx());
         self.git_window(ui.ctx());
         self.git_commit_window(ui.ctx());
         self.git_push_window(ui.ctx());
-        self.git_offer_window(ui.ctx());
         self.calc_window(ui.ctx());
         self.filter_window(ui.ctx());
         self.delete_window(ui.ctx());

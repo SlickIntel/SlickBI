@@ -90,6 +90,11 @@ impl GitState {
         }
     }
 
+    /// Whether git is installed, so a save can offer to initialise a repository.
+    pub fn available() -> bool {
+        slickbi_git::Repository::version().is_ok()
+    }
+
     /// The project directory being tracked, if a project is open.
     pub fn path(&self) -> Option<&Path> {
         self.path.as_deref()

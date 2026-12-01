@@ -9,8 +9,10 @@
 //! the mark, filter, calculate) and reads the cached scene to draw it.
 
 mod git;
+mod workspace;
 
 pub use git::{GitOutcome, GitPreferences, GitState};
+pub use workspace::{WorkspaceNameError, workspace_name_suggestion, workspace_path};
 
 use std::path::{Path, PathBuf};
 

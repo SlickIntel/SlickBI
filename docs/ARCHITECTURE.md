@@ -201,7 +201,9 @@ Properties that are not negotiable:
 
 ## Git
 
-A project is a directory, so git is the natural history for it. `slickbi-git` wraps the user's own
+A project is a directory, so git is the natural history for it. Saving a new project asks for a
+parent folder and a name, creates `parent/<name>/` and offers to initialise the repository there,
+so the folder and its history start together. `slickbi-git` wraps the user's own
 `git` binary rather than embedding a library: their SSH agent, credential helper, hooks and
 configuration apply, and SlickBI never reads or stores a credential. `GIT_TERMINAL_PROMPT` is
 cleared so a command that needs input fails with a message instead of hanging behind the window.
