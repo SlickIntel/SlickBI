@@ -61,6 +61,9 @@ remembered.
 - Calculations, aggregations, parameters, filters, sorts, limits and report cross-filtering.
 - Reports with Present and Edit modes, paper sizes, drag-and-drop placement and resizing,
   per-element overrides, full-screen presentation, and CSV/Parquet/PNG export.
+- A **Data** workspace, first in the top bar: the sources in the workbook, a table preview paged
+  over large data, column types you can override, one-click date formatting, lowercase/uppercase/
+  trim cleaning and calculated fields. **Connect…** and **Queries…** live there.
 - Projects saved as folders of git-friendly JSON and SQL; **Queries…** keeps custom SQL as
   individual `.sql` files that reload with the project (they are stored, not run).
 - **Git** turns a project into a repository, commits with a title and description, sets a remote,

@@ -224,6 +224,7 @@ leaving the machine on our behalf.
 | U18 | Start screen: new/open workbook, sample entry point and five recent workbooks | F | 0.1.0 | done |
 | U19 | Report Present/Edit modes, paper sizes, drag-and-drop layout, full-screen presentation | F | 0.1.0 | done |
 | U20 | Git in the application: initialise a repository, commit with a title and description, set a remote, push, fetch, fast-forward pull, and an opt-in periodic fetch | F | 0.1.0 | done |
+| U21 | Data workspace: every source and table, a paged preview, column type overrides, date formatting, text cleaning and calculated fields | F | 0.1.0 | in progress |
 
 ## Ideas recorded for later (not scheduled)
 

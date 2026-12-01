@@ -8,14 +8,15 @@ use std::sync::Arc;
 
 use eframe::egui;
 use slickbi_app::{
-    Appearance, FieldInfo, GitOutcome, GitState, RecentFiles, Session, Shelf, UiSettings,
-    load_ui_settings, save_ui_settings, workspace_name_suggestion, workspace_path,
+    Appearance, CleanOp, FieldInfo, GitOutcome, GitState, RecentFiles, Session, Shelf,
+    TablePreview, UiSettings, load_ui_settings, save_ui_settings, workspace_name_suggestion,
+    workspace_path,
 };
 use slickbi_connectors::DatabaseKind;
 use slickbi_scene::{Bar, LEGEND_HEIGHT, Scene, SeriesKind, TITLE_SPACE};
 use slickbi_spec::{
-    Agg, Channel, DataType, FieldId, FilterOp, Margins, Mark, Orientation, PageSetup, PageSize,
-    ParamId, QueryId, ReportTarget, Role, Scalar,
+    Agg, Channel, DataModelId, DataType, FieldId, FilterOp, Margins, Mark, Orientation, PageSetup,
+    PageSize, ParamId, QueryId, ReportTarget, Role, Scalar,
 };
 
 /// One binary: no arguments opens the window, a command runs the CLI, and MCP will be a command
@@ -84,6 +85,7 @@ struct DragField {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
+    Data,
     Charts,
     Reports,
 }
@@ -239,6 +241,15 @@ struct SlickBiApp {
     git_remote_input: String,
     save_dialog: Option<SaveDialog>,
 
+    data_selected: Option<(DataModelId, String)>,
+    data_page: usize,
+    data_page_size: usize,
+    data_preview: Option<TablePreview>,
+    data_error: Option<String>,
+    data_calc_name: String,
+    data_calc_expr: String,
+    data_calc_error: Option<String>,
+
     queries_open: bool,
     query_selected: Option<QueryId>,
     query_name: String,
@@ -327,6 +338,14 @@ impl SlickBiApp {
             git_push_branch: String::new(),
             git_remote_input: String::new(),
             save_dialog: None,
+            data_selected: None,
+            data_page: 0,
+            data_page_size: 100,
+            data_preview: None,
+            data_error: None,
+            data_calc_name: String::new(),
+            data_calc_expr: String::new(),
+            data_calc_error: None,
             queries_open: false,
             query_selected: None,
             query_name: String::new(),
@@ -377,13 +396,15 @@ impl SlickBiApp {
         }
     }
 
-    /// A data source replaced the workbook; there is no workbook file yet.
+    /// A data source was added; there is no workbook file yet. Show it in the Data workspace.
     fn opened_source(&mut self) {
         self.show_start = false;
         self.current_workbook = None;
         self.start_error = None;
         self.notice = None;
-        self.mode = Mode::Charts;
+        self.mode = Mode::Data;
+        self.data_selected = None;
+        self.select_first_table();
     }
 
     fn report_error(&mut self, message: String) {
@@ -446,6 +467,8 @@ impl SlickBiApp {
                 self.recent.remember(&path);
                 self.current_workbook = Some(path.clone());
                 self.attach_git(&path);
+                self.data_selected = None;
+                self.data_preview = None;
                 self.show_start = false;
                 self.start_error = None;
                 self.notice = None;
@@ -820,6 +843,29 @@ impl SlickBiApp {
                 self.show_start = true;
                 self.start_error = None;
             }
+            ui.add_space(8.0);
+            if ui
+                .selectable_label(self.mode == Mode::Data, "Data")
+                .on_hover_text("Sources, columns and calculations")
+                .clicked()
+            {
+                self.mode = Mode::Data;
+            }
+            if ui
+                .selectable_label(self.mode == Mode::Charts, "Charts")
+                .clicked()
+            {
+                self.mode = Mode::Charts;
+            }
+            if ui
+                .selectable_label(self.mode == Mode::Reports, "Reports")
+                .clicked()
+            {
+                self.mode = Mode::Reports;
+                self.report_mode = ReportMode::Present;
+                self.report_fullscreen = false;
+            }
+            ui.add_space(8.0);
             if let Some(path) = &self.current_workbook {
                 ui.label(
                     egui::RichText::new(
@@ -866,12 +912,6 @@ impl SlickBiApp {
                     ui.close();
                 }
             });
-            if ui.button("Connect…").clicked() {
-                self.open_connect();
-            }
-            if ui.button("Queries…").clicked() {
-                self.queries_open = true;
-            }
             if ui
                 .button(self.git_button_label())
                 .on_hover_text(
@@ -971,20 +1011,6 @@ impl SlickBiApp {
                 {
                     self.settings_open = true;
                 }
-                if ui
-                    .selectable_label(self.mode == Mode::Reports, "Reports")
-                    .clicked()
-                {
-                    self.mode = Mode::Reports;
-                    self.report_mode = ReportMode::Present;
-                    self.report_fullscreen = false;
-                }
-                if ui
-                    .selectable_label(self.mode == Mode::Charts, "Charts")
-                    .clicked()
-                {
-                    self.mode = Mode::Charts;
-                }
             });
         });
 
@@ -998,6 +1024,316 @@ impl SlickBiApp {
                     self.notice = None;
                 }
             });
+        }
+    }
+
+    /// The Data workspace: the sources in the workbook, a bounded preview of a table, and the
+    /// column edits — type, date format, cleaning and calculations.
+    fn data_ui(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.add_space(4.0);
+            ui.label(egui::RichText::new("Data").heading().strong());
+            if ui
+                .button("Open file…")
+                .on_hover_text("Add a CSV, Parquet, JSON or spreadsheet as a source")
+                .clicked()
+                && let Some(path) = rfd::FileDialog::new()
+                    .add_filter(
+                        "Data files",
+                        &[
+                            "csv", "tsv", "tab", "parquet", "json", "xlsx", "xlsm", "xlsb", "xls",
+                            "ods", "numbers",
+                        ],
+                    )
+                    .pick_file()
+            {
+                self.open_path(path);
+            }
+            if ui
+                .button("Connect…")
+                .on_hover_text("Connect to a SQLite, PostgreSQL or MySQL table")
+                .clicked()
+            {
+                self.open_connect();
+            }
+            if ui
+                .button("Queries…")
+                .on_hover_text("SQL kept with the project")
+                .clicked()
+            {
+                self.queries_open = true;
+            }
+        });
+        ui.separator();
+
+        if self.data_selected.is_none() {
+            self.select_first_table();
+        }
+
+        egui::Panel::left("data-sources")
+            .resizable(true)
+            .default_size(250.0)
+            .show(ui, |ui| {
+                ui.add_space(4.0);
+                ui.label(egui::RichText::new("SOURCES").small().strong().weak());
+                let sources = self.session.data_sources();
+                if sources.is_empty() {
+                    ui.label(
+                        egui::RichText::new(
+                            "No sources yet. Open a file or connect a database to begin.",
+                        )
+                        .weak()
+                        .small(),
+                    );
+                }
+                for source in &sources {
+                    ui.add_space(6.0);
+                    ui.label(egui::RichText::new(&source.name).strong());
+                    for table in &source.tables {
+                        let selected = self.data_selected.as_ref().is_some_and(|(model, name)| {
+                            model == &table.model && name == &table.name
+                        });
+                        let label = format!("{}  ·  {} columns", table.name, table.columns);
+                        if ui.selectable_label(selected, label).clicked() {
+                            self.data_selected = Some((table.model.clone(), table.name.clone()));
+                            self.data_page = 0;
+                            self.data_preview = None;
+                            self.data_error = None;
+                        }
+                    }
+                }
+            });
+
+        egui::Panel::right("data-columns")
+            .resizable(true)
+            .default_size(330.0)
+            .show(ui, |ui| self.data_columns_ui(ui));
+
+        egui::CentralPanel::default().show(ui, |ui| self.data_preview_ui(ui));
+    }
+
+    /// The columns of the selected table, with the edits this slice offers.
+    fn data_columns_ui(&mut self, ui: &mut egui::Ui) {
+        let Some((model, _)) = self.data_selected.clone() else {
+            ui.label(
+                egui::RichText::new("Select a table to edit its columns.")
+                    .weak()
+                    .small(),
+            );
+            return;
+        };
+        ui.add_space(4.0);
+        ui.label(egui::RichText::new("COLUMNS").small().strong().weak());
+        let mut changed = false;
+        let fields = self.session.model_fields(&model);
+
+        egui::ScrollArea::vertical()
+            .max_height(340.0)
+            .show(ui, |ui| {
+                for field in &fields {
+                    let current = self
+                        .session
+                        .model_field_type(&model, &field.id)
+                        .unwrap_or(DataType::Text);
+                    ui.horizontal(|ui| {
+                        ui.label(&field.name);
+                        let mut chosen = current;
+                        egui::ComboBox::from_id_salt(("data-type", field.id.as_str()))
+                            .selected_text(data_type_label(current))
+                            .width(96.0)
+                            .show_ui(ui, |ui| {
+                                for candidate in [
+                                    DataType::Integer,
+                                    DataType::Number,
+                                    DataType::Text,
+                                    DataType::Boolean,
+                                    DataType::Date,
+                                    DataType::Timestamp,
+                                ] {
+                                    ui.selectable_value(
+                                        &mut chosen,
+                                        candidate,
+                                        data_type_label(candidate),
+                                    );
+                                }
+                            });
+                        if chosen != current {
+                            match self.session.set_model_field_type(&model, &field.id, chosen) {
+                                Ok(()) => changed = true,
+                                Err(error) => self.data_error = Some(error.to_string()),
+                            }
+                        }
+                        if matches!(current, DataType::Text) {
+                            for (op, label, hover) in [
+                                (CleanOp::Lowercase, "aA", "Copy the column in lowercase"),
+                                (CleanOp::Uppercase, "AA", "Copy the column in uppercase"),
+                                (
+                                    CleanOp::Trim,
+                                    "trim",
+                                    "Copy the column without surrounding spaces",
+                                ),
+                            ] {
+                                if ui.small_button(label).on_hover_text(hover).clicked() {
+                                    match self.session.clean_field(&model, &field.id, op) {
+                                        Ok(_) => changed = true,
+                                        Err(error) => self.data_error = Some(error.to_string()),
+                                    }
+                                }
+                            }
+                        }
+                    });
+                }
+            });
+
+        ui.add_space(4.0);
+        if ui
+            .button("Format dates as YYYY-MM-DD")
+            .on_hover_text("Set one display pattern on every date and timestamp column")
+            .clicked()
+        {
+            match self.session.format_dates_in_model(&model, "%Y-%m-%d") {
+                Ok(0) => self.data_error = Some("this source has no date columns".to_owned()),
+                Ok(_) => changed = true,
+                Err(error) => self.data_error = Some(error.to_string()),
+            }
+        }
+
+        ui.separator();
+        ui.label(egui::RichText::new("Add a calculation").small().weak());
+        ui.add(
+            egui::TextEdit::singleline(&mut self.data_calc_name)
+                .hint_text("Name")
+                .desired_width(f32::INFINITY),
+        );
+        ui.add(
+            egui::TextEdit::multiline(&mut self.data_calc_expr)
+                .desired_rows(2)
+                .hint_text("[amount] * 2")
+                .desired_width(f32::INFINITY),
+        );
+        if ui.button("Add calculation").clicked() {
+            let name = self.data_calc_name.trim().to_owned();
+            let expression = self.data_calc_expr.trim().to_owned();
+            match self
+                .session
+                .add_calculated_field_to(&model, &name, &expression)
+            {
+                Ok(_) => {
+                    self.data_calc_name.clear();
+                    self.data_calc_expr.clear();
+                    self.data_calc_error = None;
+                    changed = true;
+                }
+                Err(error) => self.data_calc_error = Some(error.to_string()),
+            }
+        }
+        if let Some(error) = &self.data_calc_error {
+            ui.colored_label(egui::Color32::from_rgb(0xB0, 0x30, 0x20), error);
+        }
+        if let Some(error) = &self.data_error {
+            ui.colored_label(egui::Color32::from_rgb(0xB0, 0x30, 0x20), error);
+        }
+
+        if changed {
+            self.data_preview = None;
+        }
+    }
+
+    /// A bounded preview of the selected table.
+    fn data_preview_ui(&mut self, ui: &mut egui::Ui) {
+        let Some((_, table)) = self.data_selected.clone() else {
+            ui.centered_and_justified(|ui| {
+                ui.label(egui::RichText::new("Select a table to preview it.").weak())
+            });
+            return;
+        };
+
+        if self.data_preview.is_none() && self.data_error.is_none() {
+            let offset = self.data_page * self.data_page_size;
+            match self.session.preview(&table, self.data_page_size, offset) {
+                Ok(preview) => self.data_preview = Some(preview),
+                Err(error) => self.data_error = Some(error.to_string()),
+            }
+        }
+        let Some(preview) = self.data_preview.clone() else {
+            if let Some(error) = &self.data_error {
+                ui.colored_label(egui::Color32::from_rgb(0xB0, 0x30, 0x20), error);
+            }
+            return;
+        };
+
+        let pages = (preview.total as usize)
+            .div_ceil(self.data_page_size.max(1))
+            .max(1);
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new(&table).strong());
+            ui.label(
+                egui::RichText::new(format!("{} rows", preview.total))
+                    .weak()
+                    .small(),
+            );
+            if ui
+                .add_enabled(self.data_page > 0, egui::Button::new("<"))
+                .clicked()
+            {
+                self.data_page -= 1;
+                self.data_preview = None;
+            }
+            ui.label(format!("page {} of {pages}", self.data_page + 1));
+            if ui
+                .add_enabled(self.data_page + 1 < pages, egui::Button::new(">"))
+                .clicked()
+            {
+                self.data_page += 1;
+                self.data_preview = None;
+            }
+            egui::ComboBox::from_id_salt("data-page-size")
+                .selected_text(format!("{} rows", self.data_page_size))
+                .show_ui(ui, |ui| {
+                    for size in [50usize, 100, 250] {
+                        if ui
+                            .selectable_value(
+                                &mut self.data_page_size,
+                                size,
+                                format!("{size} rows"),
+                            )
+                            .clicked()
+                        {
+                            self.data_page = 0;
+                            self.data_preview = None;
+                        }
+                    }
+                });
+        });
+        ui.separator();
+        egui::ScrollArea::both().show(ui, |ui| {
+            egui::Grid::new("data-preview")
+                .striped(true)
+                .show(ui, |ui| {
+                    for column in &preview.columns {
+                        ui.label(egui::RichText::new(column).strong().small());
+                    }
+                    ui.end_row();
+                    for row in &preview.rows {
+                        for cell in row {
+                            ui.label(egui::RichText::new(cell).small().monospace());
+                        }
+                        ui.end_row();
+                    }
+                });
+        });
+    }
+
+    /// Selects the first table of the first source, when nothing is selected.
+    fn select_first_table(&mut self) {
+        let Some(source) = self.session.data_sources().into_iter().next() else {
+            return;
+        };
+        if let Some(table) = source.tables.into_iter().next() {
+            self.data_selected = Some((table.model, table.name));
+            self.data_page = 0;
+            self.data_preview = None;
+            self.data_error = None;
         }
     }
 
@@ -3810,6 +4146,9 @@ impl SlickBiApp {
                 self.current_workbook = None;
                 self.notice = None;
                 self.close_connect();
+                self.mode = Mode::Data;
+                self.data_selected = None;
+                self.select_first_table();
             }
             Err(error) => {
                 self.connect_error = Some(error.to_string());
@@ -4096,6 +4435,7 @@ impl eframe::App for SlickBiApp {
             });
         } else {
             match self.mode {
+                Mode::Data => self.data_ui(ui),
                 Mode::Charts => self.charts_ui(ui),
                 Mode::Reports => self.reports_ui(ui),
             }
@@ -5501,6 +5841,42 @@ mod tests {
             (top_left.x, top_left.y, top_left.width, top_left.height),
             (90.0, 85.0, 210.0, 115.0)
         );
+    }
+
+    #[test]
+    fn the_data_workspace_previews_a_table() {
+        use egui_kittest::kittest::Queryable;
+
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1100.0, 700.0))
+            .with_context_setup(install_fonts)
+            .with_accessibility_check(false)
+            .wgpu()
+            .build_eframe(|cc| crate::SlickBiApp::new(cc));
+        {
+            let app = harness.state_mut();
+            app.session.load_sample().expect("sample");
+            app.show_start = false;
+            app.mode = crate::Mode::Data;
+            app.data_selected = None;
+        }
+        harness.ctx.set_theme(egui::ThemePreference::Light);
+        install_style(&harness.ctx, false);
+        harness.run();
+
+        // The source list, the columns panel and a real cell from the preview are on screen.
+        harness.get_by_label("SOURCES");
+        harness.get_by_label("Sample sales");
+        harness.get_by_label("COLUMNS");
+        assert!(
+            harness.get_all_by_label("North").next().is_some(),
+            "a preview cell from the table is on screen"
+        );
+        // The pane renders in the dark theme too, without a missing glyph.
+        harness.ctx.set_theme(egui::ThemePreference::Dark);
+        install_style(&harness.ctx, true);
+        harness.state_mut().dark = true;
+        harness.run();
     }
 
     #[test]

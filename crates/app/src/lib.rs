@@ -8,9 +8,11 @@
 //! active worksheet. The windowing layer mutates the session (load a file, assign a field, change
 //! the mark, filter, calculate) and reads the cached scene to draw it.
 
+mod data;
 mod git;
 mod workspace;
 
+pub use data::{CleanOp, DataSource, DataTable, TablePreview};
 pub use git::{GitOutcome, GitPreferences, GitState};
 pub use workspace::{WorkspaceNameError, workspace_name_suggestion, workspace_path};
 
@@ -3044,6 +3046,12 @@ pub enum SessionError {
     /// The field is not in the active model.
     #[error("the field is not in the active model")]
     UnknownField(FieldId),
+    /// The table is not in the workbook.
+    #[error("no table named '{0}'")]
+    UnknownTable(String),
+    /// A calculation could not be compiled.
+    #[error("{0}")]
+    Calculation(String),
     /// The file extension is not a source this build reads.
     #[error("unsupported file type: {0}")]
     UnsupportedSource(String),
