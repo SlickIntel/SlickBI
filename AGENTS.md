@@ -65,9 +65,10 @@ The order matters; each step is cheap and skipping one is how a project drifts f
 1. **Verify on the exact tree.** Run `cargo xtask ci` on the final commit, not an earlier head, and
    keep the result: the command, the exit status and the suite count. A green run on a different
    commit is not evidence.
-2. **Land it on `main`.** With one contributor, a pull request is optional, not a second gate:
-   merge the branch into `main` and push. Never merge with the gate red and never push a partial
-   commit.
+2. **Land it on `dev`, then on `main`.** Work merges into `dev` as it finishes; `dev` merges into
+   `main` when the wave is complete, and a task is closed only once it is on `main`. With one
+   contributor, a pull request is optional, not a second gate. Never merge with the gate red and
+   never push a partial commit.
 3. **Comment on the issue**, before closing it, with: the commit hash(es) on `main`; the exact
    verification command and its result; each acceptance criterion and how it was checked (the test
    name, or the manual step); and anything deliberately left out, naming the issue that owns it.
@@ -94,15 +95,18 @@ Rules that override the order:
 
 ## Branch model
 
-- `main` is the integration branch and the only long-lived branch. **All work happens here.**
-- Feature branches are cut from `main` as `feat/<feature-id>-<slug>`, for example
-  `feat/c03-date-functions`, and are squashed back into `main`.
-- Fix branches are cut from `main` as `fix/<slug>` and merged back into `main`.
+- `dev` is the **working branch**: all work lands here first, finished or not yet released.
+- `main` is the **completed branch**: it holds only work whose acceptance criteria are demonstrated.
+  It moves only by merging `dev` into it, at a wave boundary, with the gate green.
+- Feature branches are cut from `dev` as `feat/<feature-id>-<slug>`, for example
+  `feat/c03-date-functions`, and are merged back into `dev`.
+- Fix branches are cut from `dev` as `fix/<slug>` and merged back into `dev`.
 - Release branches are cut from `main` as `release/<version>`. Artifacts are built from there.
   After smoke testing, the release branch merges to `main` and is tagged there.
 
-Never push a broken or partial commit to `main`. Work in progress stays on the local machine, in
-an unpushed branch or a stash.
+Never push a broken or partial commit to `main`. Work in progress stays on `dev`, in an unpushed
+branch or a stash. `main` is what "complete" means, so an unfinished feature on `main` is a defect
+in the process, not a small blemish.
 
 ## Commits
 
