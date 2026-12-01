@@ -59,6 +59,7 @@ about pixels; `engine` knows nothing about charts.
 | `slickbi-examples` | The fifteen launch datasets, deterministic generators, charts and reports | spec, engine |
 | `slickbi-app` | Shell, panes, interaction, state machines, and the single binary entry point | all of the above except services |
 | `slickbi-cli` | Headless CLI commands and argument dispatch, linked into the `slickbi` binary | core crates |
+| `slickbi-git` | The common git flow for a project: init, commit, remote, push, fetch, fast-forward pull, through the system `git` | std only |
 | `slickbi-mcp` | Local MCP server over stdio, reached through the `slickbi` binary | cli, core crates |
 | `slickbi-wasm` | Browser entry point | app, core crates, duckdb-wasm |
 | `xtask` | CI and packaging harness | none |
@@ -197,6 +198,24 @@ Properties that are not negotiable:
 - Every migration is a pure function from the previous version, covered by a fixture.
 - Extracts are never committed by accident: every project carries a `.gitignore` for `data/`.
 - No secret is ever written into a workbook.
+
+## Git
+
+A project is a directory, so git is the natural history for it. `slickbi-git` wraps the user's own
+`git` binary rather than embedding a library: their SSH agent, credential helper, hooks and
+configuration apply, and SlickBI never reads or stores a credential. `GIT_TERMINAL_PROMPT` is
+cleared so a command that needs input fails with a message instead of hanging behind the window.
+
+- Operations run on a worker thread; the window polls the result and stays responsive.
+- Only the project's own files are staged. A repository that also has changes staged elsewhere
+  refuses the commit, so no unrelated work rides along.
+- Pull is fast-forward only and refuses a dirty working tree, so it can never overwrite an
+  uncommitted edit. When the branch and its upstream have both moved on, the counts are reported
+  and the local branch is left untouched: conflict resolution belongs to the user's own tooling.
+- A successful pull rewrites files under the open project, so the application reopens the project
+  immediately; otherwise the next save would overwrite the commits that just arrived.
+- Fetch and push are the only network requests. They happen when the user asks or when they set a
+  fetch interval; the default is never.
 
 ## Rendering
 

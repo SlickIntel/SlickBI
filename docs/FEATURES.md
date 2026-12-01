@@ -223,6 +223,7 @@ leaving the machine on our behalf.
 | U17 | Keyboard shortcuts | F | 0.2.0 | planned |
 | U18 | Start screen: new/open workbook, sample entry point and five recent workbooks | F | 0.1.0 | done |
 | U19 | Report Present/Edit modes, paper sizes, drag-and-drop layout, full-screen presentation | F | 0.1.0 | done |
+| U20 | Git in the application: initialise a repository, commit with a title and description, set a remote, push, fetch, fast-forward pull, and an opt-in periodic fetch | F | 0.1.0 | done |
 
 ## Ideas recorded for later (not scheduled)
 

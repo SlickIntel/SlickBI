@@ -62,6 +62,9 @@ remembered.
   per-element overrides, full-screen presentation, and CSV/Parquet/PNG export.
 - Projects saved as folders of git-friendly JSON and SQL; **Queries…** keeps custom SQL as
   individual `.sql` files that reload with the project (they are stored, not run).
+- **Git** turns a project into a repository, commits with a title and description, sets a remote,
+  pushes, fetches and fast-forwards. It uses your own git, so your SSH key and credential helper
+  work; nothing is fetched or pushed unless you ask.
 - Database live mode with a snapshot option; the read-only Postgres path is measured.
 - Start screen, recent workbooks, diagnostics and a log.
 

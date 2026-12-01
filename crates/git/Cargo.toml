@@ -1,0 +1,10 @@
+[package]
+name = "slickbi-git"
+description = "Git integration for a SlickBI project directory, through the user's own git"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+thiserror.workspace = true

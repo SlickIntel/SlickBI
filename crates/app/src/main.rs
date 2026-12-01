@@ -2,14 +2,14 @@
 
 #![forbid(unsafe_code)]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
 use eframe::egui;
 use slickbi_app::{
-    Appearance, FieldInfo, RecentFiles, Session, Shelf, UiSettings, load_ui_settings,
-    save_ui_settings,
+    Appearance, FieldInfo, GitOutcome, GitState, RecentFiles, Session, Shelf, UiSettings,
+    load_ui_settings, save_ui_settings,
 };
 use slickbi_connectors::DatabaseKind;
 use slickbi_scene::{Bar, LEGEND_HEIGHT, Scene, SeriesKind, TITLE_SPACE};
@@ -215,6 +215,16 @@ struct SlickBiApp {
     folder_text: String,
     show_hidden: bool,
 
+    git: GitState,
+    git_open: bool,
+    git_commit_open: bool,
+    git_commit_title: String,
+    git_commit_description: String,
+    git_push_open: bool,
+    git_push_branch: String,
+    git_remote_input: String,
+    offer_git: bool,
+
     queries_open: bool,
     query_selected: Option<QueryId>,
     query_name: String,
@@ -234,6 +244,8 @@ impl SlickBiApp {
         install_fonts(&cc.egui_ctx);
         let settings = load_ui_settings();
         let appearance = settings.appearance;
+        let mut git = GitState::default();
+        git.preferences = settings.git;
         let dark = resolve_dark(&cc.egui_ctx, appearance);
         cc.egui_ctx.set_theme(theme_preference(appearance));
         install_style(&cc.egui_ctx, dark);
@@ -292,6 +304,15 @@ impl SlickBiApp {
             folder_field: None,
             folder_text: String::new(),
             show_hidden: false,
+            git,
+            git_open: false,
+            git_commit_open: false,
+            git_commit_title: String::new(),
+            git_commit_description: String::new(),
+            git_push_open: false,
+            git_push_branch: String::new(),
+            git_remote_input: String::new(),
+            offer_git: false,
             queries_open: false,
             query_selected: None,
             query_name: String::new(),
@@ -409,7 +430,8 @@ impl SlickBiApp {
         match self.session.open(&path) {
             Ok(()) => {
                 self.recent.remember(&path);
-                self.current_workbook = Some(path);
+                self.current_workbook = Some(path.clone());
+                self.attach_git(&path);
                 self.show_start = false;
                 self.start_error = None;
                 self.notice = None;
@@ -425,17 +447,99 @@ impl SlickBiApp {
     }
 
     /// Saves the workbook into a project folder and remembers it.
+    ///
+    /// After the first save into a new folder, a repository is offered; after any save into a
+    /// repository, the commit dialog opens when the user asked for it.
     fn save_project(&mut self, path: PathBuf) {
+        let new_project = !path.exists();
         match self.session.save(&path) {
             Ok(()) => {
                 self.recent.remember(&path);
-                self.current_workbook = Some(path);
+                self.current_workbook = Some(path.clone());
                 self.notice = Some("Saved the project.".to_owned());
+                self.attach_git(&path);
+
+                if new_project && !self.git.is_repository() {
+                    self.offer_git = true;
+                } else if self.git.is_repository() && self.git.preferences.commit_on_save {
+                    self.open_commit_dialog();
+                }
             }
             Err(error) => {
                 self.report_error(format!("Could not save {}: {error}", path.display()));
             }
         }
+    }
+
+    /// Reopens the current project from disk, after a pull changed its files.
+    fn reload_project(&mut self) {
+        let Some(path) = self.current_workbook.clone() else {
+            return;
+        };
+        match self.session.open(&path) {
+            Ok(()) => {
+                self.attach_git(&path);
+                self.notice = Some("Pulled; the project was reloaded from disk.".to_owned());
+            }
+            Err(error) => {
+                self.report_error(format!("Pulled, but the project did not reopen: {error}"))
+            }
+        }
+    }
+
+    /// Points the git state at the project, keeping the remote field in step.
+    fn attach_git(&mut self, path: &Path) {
+        self.git.attach(path);
+        self.git_remote_input = self.git.remote().unwrap_or_default().to_owned();
+        if let Some(status) = self.git.status() {
+            self.git_push_branch = status.branch.clone();
+        }
+    }
+
+    /// The fetch interval label for the combo box.
+    fn fetch_interval_label(minutes: u32) -> String {
+        match minutes {
+            0 => "Never".to_owned(),
+            1 => "minute".to_owned(),
+            other => format!("{other} minutes"),
+        }
+    }
+
+    /// The top-bar label: the branch and whether the working tree has changes.
+    fn git_button_label(&self) -> String {
+        match self.git.status() {
+            Some(status) => {
+                let dirty = if status.is_dirty() { " ●" } else { "" };
+                format!("Git ⎇ {}{dirty}", status.branch)
+            }
+            None => "Git".to_owned(),
+        }
+    }
+
+    /// Shows the commit dialog, proposing a title for this save.
+    fn open_commit_dialog(&mut self) {
+        let name = self.session.workbook().meta.name.clone();
+        self.git_commit_title = format!("Update {name}");
+        self.git_commit_description.clear();
+        self.git_commit_open = true;
+    }
+
+    /// Shows the push dialog on the current branch.
+    fn open_push_dialog(&mut self) {
+        self.git_push_branch = self
+            .git
+            .status()
+            .map(|status| status.branch.clone())
+            .unwrap_or_else(|| "main".to_owned());
+        self.git_push_open = true;
+    }
+
+    /// Writes the appearance and git preferences to the settings file.
+    fn persist_settings(&self) {
+        save_ui_settings(&UiSettings {
+            appearance: self.appearance,
+            git: self.git.preferences.clone(),
+        });
     }
 
     /// The launch screen: start a new report, open one, try the sample, or resume a recent file.
@@ -614,9 +718,7 @@ impl SlickBiApp {
         self.dark = resolve_dark(ctx, self.appearance);
         ctx.set_theme(theme_preference(self.appearance));
         install_style(ctx, self.dark);
-        save_ui_settings(&UiSettings {
-            appearance: self.appearance,
-        });
+        self.persist_settings();
         ctx.request_repaint();
     }
 
@@ -744,6 +846,15 @@ impl SlickBiApp {
             }
             if ui.button("Queries…").clicked() {
                 self.queries_open = true;
+            }
+            if ui
+                .button(self.git_button_label())
+                .on_hover_text(
+                    "This project's repository: branch, changes, remote, commit and push",
+                )
+                .clicked()
+            {
+                self.git_open = true;
             }
             if ui
                 .button("Save")
@@ -2577,6 +2688,395 @@ impl SlickBiApp {
         self.parameters_open = open;
     }
 
+    /// The repository window: the branch, the changes a commit would take, the remote and the
+    /// common actions. Everything that talks to the network runs on a worker thread.
+    fn git_window(&mut self, ctx: &egui::Context) {
+        if !self.git_open {
+            return;
+        }
+        let mut open = self.git_open;
+        let dirty = self.git.status().map(|status| status.changed.clone());
+        let branch = self.git.status().map(|status| status.branch.clone());
+        let upstream = self.git.status().and_then(|status| status.upstream.clone());
+        let (ahead, behind) = self
+            .git
+            .status()
+            .map(|status| (status.ahead, status.behind))
+            .unwrap_or((0, 0));
+        let remote = self.git.remote().map(str::to_owned);
+        let busy = self.git.busy();
+        let clean = dirty
+            .as_ref()
+            .map(|changed| changed.is_empty())
+            .unwrap_or(true);
+        let message = self.git.message().map(str::to_owned);
+        let error = self.git.error().map(str::to_owned);
+
+        egui::Window::new("Git")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(true)
+            .default_width(520.0)
+            .show(ctx, |ui| {
+                if !self.git.is_repository() {
+                    ui.label(
+                        "This project is not a git repository. Initialise one to keep its \
+                         history, and to push it to a remote.",
+                    );
+                    ui.add_space(6.0);
+                    if ui.button("Initialise repository").clicked()
+                        && let Err(failure) = self.git.init()
+                    {
+                        self.report_error(failure);
+                    }
+                    return;
+                }
+
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new(format!("On {}", branch.as_deref().unwrap_or("?")))
+                            .strong(),
+                    );
+                    if let Some(upstream) = &upstream {
+                        let mut position = format!("tracks {upstream}");
+                        if ahead > 0 {
+                            position.push_str(&format!(", {ahead} ahead"));
+                        }
+                        if behind > 0 {
+                            position.push_str(&format!(", {behind} behind"));
+                        }
+                        ui.label(egui::RichText::new(position).weak().small());
+                    } else {
+                        ui.label(egui::RichText::new("no upstream").weak().small());
+                    }
+                });
+
+                match &dirty {
+                    Some(changed) if !changed.is_empty() => {
+                        ui.label(
+                            egui::RichText::new(format!("{} change(s) to commit", changed.len()))
+                                .small(),
+                        );
+                        egui::CollapsingHeader::new("Show changes")
+                            .id_salt("git-changes")
+                            .show(ui, |ui| {
+                                for path in changed.iter().take(30) {
+                                    ui.label(egui::RichText::new(path).small().monospace());
+                                }
+                                if changed.len() > 30 {
+                                    ui.label(
+                                        egui::RichText::new(format!(
+                                            "… and {} more",
+                                            changed.len() - 30
+                                        ))
+                                        .small()
+                                        .weak(),
+                                    );
+                                }
+                            });
+                    }
+                    _ => {
+                        ui.label(egui::RichText::new("Nothing to commit.").weak().small());
+                    }
+                }
+
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(busy.is_none(), egui::Button::new("Commit…"))
+                        .clicked()
+                    {
+                        self.open_commit_dialog();
+                    }
+                    if ui
+                        .add_enabled(busy.is_none(), egui::Button::new("Push…"))
+                        .on_hover_text("Push a branch to origin")
+                        .clicked()
+                    {
+                        self.open_push_dialog();
+                    }
+                    if ui
+                        .add_enabled(busy.is_none() && clean, egui::Button::new("Pull"))
+                        .on_hover_text(if clean {
+                            "Fast-forward only, then reload the project. Diverged branches are left alone."
+                        } else {
+                            "Commit your changes first; a pull would overwrite them."
+                        })
+                        .clicked()
+                        && let Err(failure) = self.git.begin_pull()
+                    {
+                        self.report_error(failure);
+                    }
+                    if ui
+                        .add_enabled(busy.is_none(), egui::Button::new("Fetch"))
+                        .clicked()
+                        && let Err(failure) = self.git.begin_fetch()
+                    {
+                        self.report_error(failure);
+                    }
+                    if let Some(label) = busy {
+                        ui.spinner();
+                        ui.label(egui::RichText::new(format!("{label}…")).weak().small());
+                    }
+                });
+
+                ui.separator();
+                ui.label(egui::RichText::new("Remote").small().weak());
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.git_remote_input)
+                            .hint_text("git@github.com:you/project.git")
+                            .desired_width(360.0),
+                    );
+                    if ui.button("Set remote").clicked() {
+                        let url = self.git_remote_input.clone();
+                        match self.git.set_remote(&url) {
+                            Ok(()) => {}
+                            Err(failure) => self.report_error(failure),
+                        }
+                    }
+                });
+                if let Some(remote) = &remote {
+                    ui.label(
+                        egui::RichText::new(format!("origin → {remote}"))
+                            .weak()
+                            .small()
+                            .monospace(),
+                    );
+                }
+
+                ui.separator();
+                let before = self.git.preferences.clone();
+                ui.checkbox(
+                    &mut self.git.preferences.commit_on_save,
+                    "Ask to commit after saving",
+                );
+                ui.checkbox(
+                    &mut self.git.preferences.push_after_commit,
+                    "Ask to push after a commit",
+                );
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new("Fetch every").small());
+                    egui::ComboBox::from_id_salt("git-fetch-interval")
+                        .selected_text(Self::fetch_interval_label(
+                            self.git.preferences.fetch_minutes,
+                        ))
+                        .show_ui(ui, |ui| {
+                            for minutes in [0u32, 5, 10, 30] {
+                                ui.selectable_value(
+                                    &mut self.git.preferences.fetch_minutes,
+                                    minutes,
+                                    Self::fetch_interval_label(minutes),
+                                );
+                            }
+                        });
+                });
+                if self.git.preferences != before {
+                    self.persist_settings();
+                }
+                ui.label(
+                    egui::RichText::new(
+                        "Fetching and pushing are the only network requests, and only when you \
+                         ask for them or set an interval.",
+                    )
+                    .weak()
+                    .small(),
+                );
+
+                if let Some(message) = message {
+                    ui.add_space(4.0);
+                    ui.label(egui::RichText::new(message).small());
+                }
+                if let Some(error) = error {
+                    ui.add_space(4.0);
+                    ui.colored_label(egui::Color32::from_rgb(0xB0, 0x30, 0x20), error);
+                }
+            });
+        self.git_open = open;
+    }
+
+    /// The commit prompt: a title and an optional description, as the issue asks.
+    fn git_commit_window(&mut self, ctx: &egui::Context) {
+        if !self.git_commit_open {
+            return;
+        }
+        let mut open = self.git_commit_open;
+        let mut commit = false;
+        let mut cancel = false;
+        egui::Window::new("Commit changes")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .default_width(460.0)
+            .show(ctx, |ui| {
+                ui.label(egui::RichText::new("Title").small().weak());
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.git_commit_title)
+                        .desired_width(f32::INFINITY),
+                );
+                ui.label(egui::RichText::new("Description").small().weak());
+                ui.add(
+                    egui::TextEdit::multiline(&mut self.git_commit_description)
+                        .desired_rows(5)
+                        .desired_width(f32::INFINITY),
+                );
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    let enabled = !self.git_commit_title.trim().is_empty();
+                    if ui
+                        .add_enabled(enabled, egui::Button::new("Commit"))
+                        .clicked()
+                    {
+                        commit = true;
+                    }
+                    if ui.button("Cancel").clicked() {
+                        cancel = true;
+                    }
+                });
+            });
+        if cancel {
+            open = false;
+        }
+        if commit {
+            let title = self.git_commit_title.clone();
+            let description = self.git_commit_description.clone();
+            match self.git.begin_commit(&title, &description) {
+                Ok(()) => open = false,
+                Err(failure) => self.report_error(failure),
+            }
+        }
+        self.git_commit_open = open;
+    }
+
+    /// The push prompt: which branch, to origin.
+    fn git_push_window(&mut self, ctx: &egui::Context) {
+        if !self.git_push_open {
+            return;
+        }
+        let mut open = self.git_push_open;
+        let mut push = false;
+        let mut cancel = false;
+        let branches = self.git.branches().unwrap_or_default();
+        egui::Window::new("Push to origin")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .default_width(420.0)
+            .show(ctx, |ui| {
+                ui.label(egui::RichText::new("Branch").small().weak());
+                ui.horizontal(|ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.git_push_branch).desired_width(240.0),
+                    );
+                    if !branches.is_empty() {
+                        egui::ComboBox::from_id_salt("git-push-branch")
+                            .selected_text("Existing…")
+                            .show_ui(ui, |ui| {
+                                for branch in &branches {
+                                    if ui
+                                        .selectable_label(self.git_push_branch == *branch, branch)
+                                        .clicked()
+                                    {
+                                        self.git_push_branch = branch.clone();
+                                    }
+                                }
+                            });
+                    }
+                });
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Push").clicked() {
+                        push = true;
+                    }
+                    if ui.button("Cancel").clicked() {
+                        cancel = true;
+                    }
+                });
+            });
+        if cancel {
+            open = false;
+        }
+        if push {
+            let branch = self.git_push_branch.clone();
+            match self.git.begin_push(&branch) {
+                Ok(()) => open = false,
+                Err(failure) => self.report_error(failure),
+            }
+        }
+        self.git_push_open = open;
+    }
+
+    /// Offers to turn a newly saved project into a repository.
+    fn git_offer_window(&mut self, ctx: &egui::Context) {
+        if !self.offer_git {
+            return;
+        }
+        let mut open = true;
+        let mut initialise = false;
+        let mut dismissed = false;
+        egui::Window::new("Keep this project in git?")
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .default_width(420.0)
+            .show(ctx, |ui| {
+                ui.label(
+                    "This project is a folder of JSON and SQL files. Turning it into a git \
+                     repository records its history; the data in data/ is excluded by the \
+                     project's .gitignore.",
+                );
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Initialise repository").clicked() {
+                        initialise = true;
+                    }
+                    if ui.button("Not now").clicked() {
+                        dismissed = true;
+                    }
+                });
+            });
+        if dismissed {
+            open = false;
+        }
+        if initialise {
+            match self.git.init() {
+                Ok(()) => {
+                    self.notice = Some("Initialised a git repository.".to_owned());
+                    open = false;
+                }
+                Err(failure) => self.report_error(failure),
+            }
+        }
+        self.offer_git = open;
+    }
+
+    /// Collects finished git commands and starts a due periodic fetch.
+    fn poll_git(&mut self) {
+        if let Some(result) = self.git.poll() {
+            match result {
+                Ok(GitOutcome::Committed(_)) => {
+                    self.notice = self.git.message().map(str::to_owned);
+                    if self.git.preferences.push_after_commit && self.git.remote().is_some() {
+                        self.open_push_dialog();
+                    }
+                }
+                Ok(GitOutcome::Pulled(_)) => {
+                    self.notice = self.git.message().map(str::to_owned);
+                    // The files on disk are newer than the workbook in memory; reopen them so the
+                    // next save cannot overwrite the commits that just arrived.
+                    self.reload_project();
+                }
+                Ok(_) => self.notice = self.git.message().map(str::to_owned),
+                Err(message) => self.report_error(message),
+            }
+        }
+        if self.git.fetch_due()
+            && let Err(failure) = self.git.begin_fetch()
+        {
+            self.report_error(failure);
+        }
+    }
+
     /// The query library: each query is a document saved as its own `.sql` file in the project.
     ///
     /// Nothing here runs SQL. The text is stored with the workbook and reloaded with the project;
@@ -3387,6 +3887,7 @@ impl eframe::App for SlickBiApp {
             self.open_path(path);
         }
 
+        self.poll_git();
         if self.report_fullscreen && self.mode == Mode::Reports {
             self.fullscreen_reports_ui(ui);
             return;
@@ -3394,6 +3895,10 @@ impl eframe::App for SlickBiApp {
 
         if self.show_start {
             self.start_screen(ui);
+            self.git_window(ui.ctx());
+            self.git_commit_window(ui.ctx());
+            self.git_push_window(ui.ctx());
+            self.git_offer_window(ui.ctx());
             self.sheet_window(ui.ctx());
             self.examples_window(ui.ctx());
             self.settings_window(ui.ctx());
@@ -3431,6 +3936,10 @@ impl eframe::App for SlickBiApp {
             }
         }
 
+        self.git_window(ui.ctx());
+        self.git_commit_window(ui.ctx());
+        self.git_push_window(ui.ctx());
+        self.git_offer_window(ui.ctx());
         self.calc_window(ui.ctx());
         self.filter_window(ui.ctx());
         self.delete_window(ui.ctx());

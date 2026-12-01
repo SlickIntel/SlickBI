@@ -8,6 +8,10 @@
 //! active worksheet. The windowing layer mutates the session (load a file, assign a field, change
 //! the mark, filter, calculate) and reads the cached scene to draw it.
 
+mod git;
+
+pub use git::{GitOutcome, GitPreferences, GitState};
+
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -188,6 +192,8 @@ pub enum Appearance {
 pub struct UiSettings {
     /// The appearance preference.
     pub appearance: Appearance,
+    /// How git behaves for every project.
+    pub git: GitPreferences,
 }
 
 /// The file where UI settings are stored for this platform.
@@ -4597,6 +4603,30 @@ mod tests {
         assert!(json.contains("system"));
         let back: UiSettings = serde_json::from_str(&json).expect("settings deserialize");
         assert_eq!(back.appearance, Appearance::System);
+    }
+
+    #[test]
+    fn git_preferences_round_trip_and_older_settings_still_load() {
+        let settings = UiSettings {
+            appearance: Appearance::Dark,
+            git: GitPreferences {
+                commit_on_save: true,
+                push_after_commit: true,
+                fetch_minutes: 10,
+            },
+        };
+        let json = serde_json::to_string(&settings).expect("settings serialize");
+        let back: UiSettings = serde_json::from_str(&json).expect("settings deserialize");
+        assert_eq!(back.appearance, Appearance::Dark);
+        assert!(back.git.commit_on_save);
+        assert!(back.git.push_after_commit);
+        assert_eq!(back.git.fetch_minutes, 10);
+
+        // A settings file written before git existed must still open, with git off.
+        let older: UiSettings =
+            serde_json::from_str(r#"{"appearance":"system"}"#).expect("an older file opens");
+        assert_eq!(older.git, GitPreferences::default());
+        assert_eq!(older.git.fetch_minutes, 0, "no fetch unless the user asks");
     }
 
     #[test]

@@ -18,6 +18,7 @@ slickbi-cli = { path = "../cli" }
 slickbi-connectors.workspace = true
 slickbi-engine.workspace = true
 slickbi-examples.workspace = true
+slickbi-git = { path = "../git" }
 slickbi-model.workspace = true
 slickbi-planner.workspace = true
 slickbi-scene.workspace = true
