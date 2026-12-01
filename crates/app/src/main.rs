@@ -833,7 +833,7 @@ impl SlickBiApp {
             }
             ui.add_space(8.0);
 
-            ui.menu_button("Open ▾", |ui| {
+            ui.menu_button("Open", |ui| {
                 if ui
                     .button("Project folder…")
                     .on_hover_text("A project is a folder of JSON, SQL and data files")
@@ -896,7 +896,7 @@ impl SlickBiApp {
             }
 
             ui.add_enabled_ui(self.session.has_source(), |ui| {
-                ui.menu_button("Export ▾", |ui| {
+                ui.menu_button("Export", |ui| {
                     if ui
                         .button("Workbook (.scz)…")
                         .on_hover_text("One file with the charts and reports, and no data")
@@ -1107,7 +1107,7 @@ impl SlickBiApp {
                         }
                     });
                 }
-                let add = egui::Button::new(egui::RichText::new("＋").color(ink))
+                let add = egui::Button::new(egui::RichText::new("+").color(ink))
                     .fill(strip_fill)
                     .stroke(egui::Stroke::new(1.0, ink))
                     .corner_radius(6.0);
@@ -1516,7 +1516,7 @@ impl SlickBiApp {
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("FILTERS").weak().small().strong());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.small_button("＋").clicked() {
+                if ui.small_button("+").clicked() {
                     self.filter_open = true;
                     self.filter_value.clear();
                     self.filter_parameter = None;
@@ -1897,7 +1897,7 @@ impl SlickBiApp {
                         }
                     }
                 });
-            if ui.button("＋ New").clicked() {
+            if ui.button("+ New").clicked() {
                 let name = format!("Report {}", self.session.reports().len() + 1);
                 self.session.add_report(&name);
             }
@@ -2061,7 +2061,7 @@ impl SlickBiApp {
 
         ui.separator();
         ui.label(egui::RichText::new("ADD").weak().small().strong());
-        if ui.button("＋ Add active chart").clicked()
+        if ui.button("+ Add active chart").clicked()
             && let Some(worksheet) = self.session.active_worksheet()
         {
             let id = worksheet.id.clone();
@@ -2081,13 +2081,13 @@ impl SlickBiApp {
             let source = ui.dnd_drag_source(
                 egui::Id::unique(("report-worksheet", index)),
                 id.clone(),
-                |ui| ui.button(format!("＋ {name}")),
+                |ui| ui.button(format!("+ {name}")),
             );
             if source.inner.clicked() {
                 self.session.add_chart_to_report(&id);
             }
         }
-        if ui.button("＋ Text block").clicked() {
+        if ui.button("+ Text block").clicked() {
             self.session.add_text_to_report("# New section");
         }
 
