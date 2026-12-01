@@ -4635,6 +4635,19 @@ fn install_style(ctx: &egui::Context, dark: bool) {
     } else {
         egui::Visuals::light()
     };
+    // Every surface gets a one-pixel outline: panels, windows, groups and controls. Without it,
+    // adjacent panes and stacked widgets read as one undifferentiated area.
+    let (border, border_strong) = if dark {
+        (
+            egui::Color32::from_rgb(0x35, 0x3C, 0x46),
+            egui::Color32::from_rgb(0x4B, 0x55, 0x63),
+        )
+    } else {
+        (
+            egui::Color32::from_rgb(0xD4, 0xD9, 0xE0),
+            egui::Color32::from_rgb(0xB6, 0xBE, 0xC9),
+        )
+    };
     if dark {
         visuals.panel_fill = egui::Color32::from_rgb(0x1A, 0x1E, 0x24);
         visuals.window_fill = egui::Color32::from_rgb(0x22, 0x27, 0x2E);
@@ -4648,6 +4661,15 @@ fn install_style(ctx: &egui::Context, dark: bool) {
         visuals.selection.bg_fill = egui::Color32::from_rgb(0x0B, 0x6E, 0x99);
         visuals.hyperlink_color = egui::Color32::from_rgb(0x0B, 0x6E, 0x99);
     }
+
+    // `noninteractive.bg_stroke` is what egui draws panel separators, group frames and window
+    // outlines with; the widget strokes give every button, combo and field its own edge.
+    visuals.window_stroke = egui::Stroke::new(1.0, border);
+    visuals.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, border);
+    visuals.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, border);
+    visuals.widgets.hovered.bg_stroke = egui::Stroke::new(1.0, border_strong);
+    visuals.widgets.active.bg_stroke = egui::Stroke::new(1.0, border_strong);
+    visuals.widgets.open.bg_stroke = egui::Stroke::new(1.0, border);
     for widget in [
         &mut visuals.widgets.inactive,
         &mut visuals.widgets.hovered,
@@ -4669,6 +4691,10 @@ fn shelf_frame(ui: &egui::Ui) -> egui::Frame {
     egui::Frame::NONE
         .fill(ui.visuals().widgets.noninteractive.bg_fill)
         .corner_radius(8.0)
+        .stroke(egui::Stroke::new(
+            1.0,
+            ui.visuals().widgets.noninteractive.bg_stroke.color,
+        ))
         .inner_margin(egui::Margin::symmetric(10, 8))
 }
 
@@ -5412,6 +5438,44 @@ mod tests {
             (top_left.x, top_left.y, top_left.width, top_left.height),
             (90.0, 85.0, 210.0, 115.0)
         );
+    }
+
+    #[test]
+    fn every_surface_gets_a_one_pixel_border_in_both_themes() {
+        let ctx = egui::Context::default();
+        for dark in [false, true] {
+            ctx.set_theme(if dark {
+                egui::ThemePreference::Dark
+            } else {
+                egui::ThemePreference::Light
+            });
+            install_style(&ctx, dark);
+            let visuals = ctx.global_style().visuals.clone();
+
+            let strokes = [
+                ("window", visuals.window_stroke),
+                ("noninteractive", visuals.widgets.noninteractive.bg_stroke),
+                ("inactive", visuals.widgets.inactive.bg_stroke),
+                ("hovered", visuals.widgets.hovered.bg_stroke),
+                ("active", visuals.widgets.active.bg_stroke),
+                ("open", visuals.widgets.open.bg_stroke),
+            ];
+            for (name, stroke) in strokes {
+                assert_eq!(stroke.width, 1.0, "{name} border width (dark={dark})");
+                assert_ne!(stroke.color.a(), 0, "{name} border is transparent");
+            }
+
+            // The border must be visible against the panel it sits on, not the same colour.
+            let panel = visuals.panel_fill;
+            let border = visuals.widgets.noninteractive.bg_stroke.color;
+            let difference = (i32::from(panel.r()) - i32::from(border.r())).abs()
+                + (i32::from(panel.g()) - i32::from(border.g())).abs()
+                + (i32::from(panel.b()) - i32::from(border.b())).abs();
+            assert!(
+                difference > 20,
+                "border is invisible on the panel (dark={dark})"
+            );
+        }
     }
 
     fn remove_button_count(editing: bool) -> usize {
