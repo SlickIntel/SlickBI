@@ -29,7 +29,7 @@ serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
-egui_kittest = { version = "0.37", features = ["wgpu"] }
+egui_kittest = { version = "0.37", features = ["wgpu", "eframe"] }
 image = "0.25"
 sha2 = "0.10"
 rusqlite = { version = "0.32", features = ["bundled"] }

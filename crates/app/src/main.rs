@@ -1002,7 +1002,13 @@ impl SlickBiApp {
     }
 
     fn charts_ui(&mut self, ui: &mut egui::Ui) {
-        self.worksheet_tabs(ui);
+        // The tab strip and the mark row sit above the panels, on the window background, which
+        // eframe clears with a fixed colour. Paint them on the panel colour instead so the header
+        // belongs to the application in both themes.
+        egui::Frame::NONE
+            .fill(ui.visuals().panel_fill)
+            .inner_margin(egui::Margin::symmetric(8, 2))
+            .show(ui, |ui| self.worksheet_tabs(ui));
         egui::Panel::left("data")
             .resizable(true)
             .default_size(280.0)
@@ -1029,55 +1035,88 @@ impl SlickBiApp {
             .map(|w| w.name.clone())
             .collect();
 
-        let mut action: Option<TabAction> = None;
-        ui.horizontal_wrapped(|ui| {
-            for (index, name) in names.iter().enumerate() {
-                if let Some((renaming, buffer)) = self.renaming.as_mut()
-                    && *renaming == index
-                {
-                    let response = ui.text_edit_singleline(buffer);
-                    response.request_focus();
-                    if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                        action = Some(TabAction::CommitRename(index, buffer.clone()));
-                    } else if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                        action = Some(TabAction::CancelRename);
-                    }
-                    continue;
-                }
+        let dark = self.dark;
+        let ink = if dark {
+            egui::Color32::WHITE
+        } else {
+            egui::Color32::BLACK
+        };
+        let selected_fill = ui.visuals().selection.bg_fill;
+        let strip_fill = ui.visuals().panel_fill;
 
-                let response = ui.selectable_label(index == active, name);
-                if response.clicked() {
-                    action = Some(TabAction::Activate(index));
-                }
-                if response.double_clicked() {
-                    action = Some(TabAction::StartRename(index, name.clone()));
-                }
-                response.context_menu(|ui| {
-                    if ui.button("Rename").clicked() {
+        let mut action: Option<TabAction> = None;
+        let strip = egui::Frame::NONE
+            .fill(strip_fill)
+            .inner_margin(egui::Margin::symmetric(8, 2));
+        strip.show(ui, |ui| {
+            rule(ui, ink);
+            ui.add_space(3.0);
+            ui.horizontal_wrapped(|ui| {
+                // A little air between the tabs, and padding inside each one, so names read cleanly.
+                ui.spacing_mut().item_spacing.x = 6.0;
+                for (index, name) in names.iter().enumerate() {
+                    if let Some((renaming, buffer)) = self.renaming.as_mut()
+                        && *renaming == index
+                    {
+                        let response = ui.text_edit_singleline(buffer);
+                        response.request_focus();
+                        if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                            action = Some(TabAction::CommitRename(index, buffer.clone()));
+                        } else if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                            action = Some(TabAction::CancelRename);
+                        }
+                        continue;
+                    }
+
+                    let selected = index == active;
+                    let button = egui::Button::new(egui::RichText::new(name).color(if selected {
+                        egui::Color32::WHITE
+                    } else {
+                        ink
+                    }))
+                    .fill(if selected { selected_fill } else { strip_fill })
+                    .stroke(egui::Stroke::new(1.0, ink))
+                    .corner_radius(6.0);
+                    let response = ui.add(button);
+                    if response.clicked() {
+                        action = Some(TabAction::Activate(index));
+                    }
+                    if response.double_clicked() {
                         action = Some(TabAction::StartRename(index, name.clone()));
-                        ui.close();
                     }
-                    if ui.button("Duplicate").clicked() {
-                        action = Some(TabAction::Duplicate(index));
-                        ui.close();
-                    }
-                    if ui.button("Move left").clicked() {
-                        action = Some(TabAction::Move(index, -1));
-                        ui.close();
-                    }
-                    if ui.button("Move right").clicked() {
-                        action = Some(TabAction::Move(index, 1));
-                        ui.close();
-                    }
-                    if ui.button("Close").clicked() {
-                        action = Some(TabAction::Close(index));
-                        ui.close();
-                    }
-                });
-            }
-            if ui.small_button("＋").clicked() {
-                action = Some(TabAction::Add);
-            }
+                    response.context_menu(|ui| {
+                        if ui.button("Rename").clicked() {
+                            action = Some(TabAction::StartRename(index, name.clone()));
+                            ui.close();
+                        }
+                        if ui.button("Duplicate").clicked() {
+                            action = Some(TabAction::Duplicate(index));
+                            ui.close();
+                        }
+                        if ui.button("Move left").clicked() {
+                            action = Some(TabAction::Move(index, -1));
+                            ui.close();
+                        }
+                        if ui.button("Move right").clicked() {
+                            action = Some(TabAction::Move(index, 1));
+                            ui.close();
+                        }
+                        if ui.button("Close").clicked() {
+                            action = Some(TabAction::Close(index));
+                            ui.close();
+                        }
+                    });
+                }
+                let add = egui::Button::new(egui::RichText::new("＋").color(ink))
+                    .fill(strip_fill)
+                    .stroke(egui::Stroke::new(1.0, ink))
+                    .corner_radius(6.0);
+                if ui.add(add).clicked() {
+                    action = Some(TabAction::Add);
+                }
+            });
+            ui.add_space(3.0);
+            rule(ui, ink);
         });
 
         ui.horizontal(|ui| {
@@ -1098,7 +1137,17 @@ impl SlickBiApp {
                     .session
                     .active_worksheet()
                     .is_some_and(|w| w.mark == mark);
-                if ui.selectable_label(selected, label).clicked() {
+                // Same treatment as a tab, so the selected mark is as readable as the selected
+                // chart: white on the selection colour, the theme's ink otherwise.
+                let button = egui::Button::new(egui::RichText::new(label).color(if selected {
+                    egui::Color32::WHITE
+                } else {
+                    ink
+                }))
+                .fill(if selected { selected_fill } else { strip_fill })
+                .stroke(egui::Stroke::new(1.0, ink))
+                .corner_radius(6.0);
+                if ui.add(button).clicked() {
                     self.session.set_mark(mark);
                 }
             }
@@ -3985,6 +4034,13 @@ impl SlickBiApp {
 }
 
 impl eframe::App for SlickBiApp {
+    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
+        // eframe's default clear colour is a fixed dark grey. The area behind the chrome — where
+        // the worksheet tab strip sits — is that clear colour, so in the light theme it stayed
+        // dark. Follow the theme instead.
+        visuals.window_fill.to_normalized_gamma_f32()
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.sync_appearance(ui.ctx());
         let dropped: Vec<PathBuf> = ui
@@ -4685,6 +4741,13 @@ fn install_style(ctx: &egui::Context, dark: bool) {
         style.spacing.button_padding = egui::vec2(10.0, 5.0);
         style.spacing.interact_size.y = 24.0;
     });
+}
+
+/// Draws a one-pixel rule across the available width, in the given colour.
+fn rule(ui: &mut egui::Ui, color: egui::Color32) {
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 1.0), egui::Sense::hover());
+    ui.painter().rect_filled(rect, 0.0, color);
 }
 
 fn shelf_frame(ui: &egui::Ui) -> egui::Frame {
@@ -5438,6 +5501,79 @@ mod tests {
             (top_left.x, top_left.y, top_left.width, top_left.height),
             (90.0, 85.0, 210.0, 115.0)
         );
+    }
+
+    #[test]
+    fn the_charts_header_follows_the_theme() {
+        // The tab strip and mark row sit above the panels, on the window background. Before the
+        // header was painted on the panel colour, that background was eframe's fixed dark grey and
+        // the strip was unreadable in the light theme.
+        for dark in [false, true] {
+            let mut harness = Harness::builder()
+                .with_size(egui::vec2(900.0, 400.0))
+                .with_context_setup(install_fonts)
+                .with_accessibility_check(false)
+                .wgpu()
+                .build_eframe(|cc| crate::SlickBiApp::new(cc));
+            {
+                let app = harness.state_mut();
+                app.session.load_sample().expect("sample");
+                app.show_start = false;
+                app.appearance = if dark {
+                    Appearance::Dark
+                } else {
+                    Appearance::Light
+                };
+                app.dark = dark;
+                app.mode = crate::Mode::Charts;
+            }
+            harness.ctx.set_theme(if dark {
+                egui::ThemePreference::Dark
+            } else {
+                egui::ThemePreference::Light
+            });
+            install_style(&harness.ctx, dark);
+            harness.run();
+
+            let image = harness.render().expect("the window renders");
+            let expected = if dark {
+                egui::Color32::from_rgb(0x1A, 0x1E, 0x24)
+            } else {
+                egui::Color32::from_rgb(0xF5, 0xF6, 0xF8)
+            };
+            // A point in the header band, to the right of the tabs and mark buttons.
+            let pixel = image.get_pixel(860, 95);
+            let close = |a: u8, b: u8| i32::from(a).abs_diff(i32::from(b)) <= 3;
+            assert!(
+                close(pixel[0], expected.r())
+                    && close(pixel[1], expected.g())
+                    && close(pixel[2], expected.b()),
+                "header pixel {:?} is not the panel colour {:?} (dark={dark})",
+                [pixel[0], pixel[1], pixel[2]],
+                [expected.r(), expected.g(), expected.b()]
+            );
+        }
+    }
+
+    #[test]
+    fn the_window_background_follows_the_theme() {
+        use eframe::App as _;
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(600.0, 300.0))
+            .build_eframe(|cc| crate::SlickBiApp::new(cc));
+
+        let light = harness.state().clear_color(&egui::Visuals::light());
+        let dark = harness.state().clear_color(&egui::Visuals::dark());
+        let luminance = |rgb: [f32; 4]| 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+        assert!(
+            luminance(light) > 0.8,
+            "the light window background is dark: {light:?}"
+        );
+        assert!(
+            luminance(dark) < 0.3,
+            "the dark window background is light: {dark:?}"
+        );
+        harness.run();
     }
 
     #[test]
