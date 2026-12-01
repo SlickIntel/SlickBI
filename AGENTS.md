@@ -37,28 +37,60 @@ issues reference those IDs so the reason for a change is never a matter of memor
 ## Work tracking
 
 The SlickBI GitHub Project is the execution kanban for bugs, issues, future features and the
-roadmap: <https://github.com/users/darkfoam/projects/4> (**SlickBI Development Roadmap**). It is
-not a second specification: `PRODUCT.md`, `FEATURES.md`, `RELEASES.md` and `MVP.md` remain
-authoritative for scope and acceptance. The project holds live status, owners, target dates and
-links.
+roadmap: <https://github.com/orgs/SlickIntel/projects/1> (**SlickBI Roadmap**). It is not a second
+specification: `PRODUCT.md`, `FEATURES.md`, `RELEASES.md` and `MVP.md` remain authoritative for
+scope and acceptance. The project holds live status, owners, target dates and links.
 
-- Use the existing **Status** field: `Inbox`, `Backlog`, `Ready`, `In progress`, `In review`,
-  `Done`. Use the **Work type** field to separate `Roadmap`, `Feature`, `Future feature`, `Bug`
-  and `Issue`. Post-MVP work is `Work type = Future feature` and normally `Status = Backlog`; it
-  must not sit in the MVP roadmap column.
-- **Capture raw thoughts in Inbox.** A title and a sentence are enough there; no priority, size,
-  target date or acceptance criteria are required yet. Triage Inbox items into Backlog or close
-  them. Do not start work directly from Inbox.
-- Use **Priority** (`P0`–`P2`), **Size** (`XS`–`XL`), **Start date** and **Target date** where
-  they are known. The official MVP demo target is **Friday, 4 December 2026**.
-- Before starting an item, triage it out of Inbox and move it to **In progress** and assign it.
-  If the item is missing, create an issue (or a project draft) with its feature ID, evidence,
-  expected result and acceptance criteria; a one-line title is not a specification.
-- On completion, comment with the commit, the exact verification command and the result, then
-  move the item to **Done**. Close the linked issue only when its acceptance criteria pass.
+Progress and work tasks live in the GitHub project, not in this repository. `WIP.md` is a local
+scratch/planning reference only: it is gitignored and must never be committed. When a plan in
+`WIP.md` is ready to build, turn it into project items (tracking issues with sub-issues) and drive
+the work from the project.
+
+- Use the existing **Status** field: `Backlog`, `Ready`, `In progress`, `In review`, `Done`.
+  Post-MVP work normally sits in `Backlog`.
+- Use **Priority** (`P0`–`P2`), **Size** (`XS`–`XL`), **Start date** and **Target date** where they
+  are known.
+- Before starting an item, move it to **In progress** and assign it. If the item is missing, create
+  an issue (or a tracking issue with sub-issues) with the feature ID, evidence, expected result and
+  acceptance criteria; a one-line title is not a specification.
 - The project needs the `project` scope once:
   `gh auth refresh --hostname github.com -s project`. Discover it with
-  `gh project list --owner darkfoam`; do not create a duplicate.
+  `gh project list --owner SlickIntel`; do not create a duplicate.
+
+### Closing a task
+
+A task is closed when its acceptance criteria are **demonstrated**, not when the code is written.
+The order matters; each step is cheap and skipping one is how a project drifts from reality.
+
+1. **Verify on the exact tree.** Run `cargo xtask ci` on the final commit, not an earlier head, and
+   keep the result: the command, the exit status and the suite count. A green run on a different
+   commit is not evidence.
+2. **Land it on `main`.** With one contributor, a pull request is optional, not a second gate:
+   merge the branch into `main` and push. Never merge with the gate red and never push a partial
+   commit.
+3. **Comment on the issue**, before closing it, with: the commit hash(es) on `main`; the exact
+   verification command and its result; each acceptance criterion and how it was checked (the test
+   name, or the manual step); and anything deliberately left out, naming the issue that owns it.
+4. **Close the issue** in the same step. If any acceptance criterion is unmet, do not close it:
+   say what remains and leave it open, or open the issue that owns the remainder and link it.
+5. **Move the project item to `Done`** and add the same commit hash to it. The project is the live
+   view, the issue is the record; they move together or the next reader is misled.
+6. **Tracking issues** close only when every sub-issue is closed. Tick a sub-item when its own
+   criteria pass, not when its parent looks nearly finished.
+
+Rules that override the order:
+
+- A **bug** closes only with a regression test that fails without the fix; name the test and say
+  that you saw it fail.
+- A **format or migration** change closes only with the old fixture still opening.
+- A **UI change** closes with evidence: a screenshot or recording, or the maintainer's confirmation
+  when the result is a matter of taste and cannot be asserted.
+- A **workaround** does not close the issue whose owning-layer defect remains; link the workaround
+  and keep the defect open.
+- **Closing is not releasing.** Version tags belong to the maintainer, and a closed issue never
+  moves a release on its own.
+- Never close an issue to make the project look complete. An open issue with an honest comment is
+  better than a closed one with a caveat.
 
 ## Branch model
 
